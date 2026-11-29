@@ -7,20 +7,28 @@ updates:
       day: "monday"
     commit-message:
       prefix: "chore(deps)"
-    labels:
-      - "dependencies"
-      - "automated"
     open-pull-requests-limit: 5
+    ignore:
+      - dependency-name: "com.android.tools.build:gradle"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "com.android.application"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "com.android.library"
+        update-types: ["version-update:semver-major"]
     groups:
       compose:
         patterns: ["androidx.compose.*"]
+        update-types: ["minor", "patch"]
       androidx:
         patterns: ["androidx.*"]
         exclude-patterns: ["androidx.compose.*"]
+        update-types: ["minor", "patch"]
       hilt:
         patterns: ["com.google.dagger*"]
+        update-types: ["minor", "patch"]
       kotlin:
         patterns: ["org.jetbrains.kotlin*", "org.jetbrains.kotlinx*"]
+        update-types: ["minor", "patch"]
 
   - package-ecosystem: "github-actions"
     directory: "/"
@@ -29,7 +37,4 @@ updates:
       day: "monday"
     commit-message:
       prefix: "chore(deps)"
-    labels:
-      - "dependencies"
-      - "automated"
     open-pull-requests-limit: 5
