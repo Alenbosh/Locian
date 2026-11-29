@@ -39,7 +39,7 @@ jobs:
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v3
         with:
-          languages: kotlin
+          languages: java-kotlin
           build-mode: manual
           config-file: .github/codeql/codeql-config.yml
 
@@ -47,7 +47,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: |
-            ~/.gradle/caches
+            ~/.gradle/caches/modules-2
             ~/.gradle/wrapper
           key: gradle-codeql-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'gradle/libs.versions.toml') }}
           restore-keys: gradle-codeql-${{ runner.os }}-
@@ -55,33 +55,29 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x gradlew
 
-      # --no-configuration-cache forces Gradle to actually invoke the Kotlin compiler
-      # (not replay from cache), so CodeQL's JVM tracer can intercept the compilation.
-      # We compile only pure-Kotlin modules — inference is excluded because its
-      # compileDebugKotlin is entangled with CMake configuration when NDK is absent.
-      - name: Compile Kotlin sources (no config cache, no NDK)
+      # CodeQL's JVM tracer requires that:
+      # 1. Gradle does NOT run via a background daemon (--no-daemon)
+      # 2. Build cache is disabled so tasks are not replayed FROM-CACHE (--no-build-cache)
+      # 3. Tasks are re-executed (--rerun-tasks)
+      # 4. Kotlin compiler executes in-process (-Dkotlin.compiler.execution.strategy=in-process)
+      #    rather than detaching into a separate Kotlin daemon outside CodeQL's tracer.
+      # Compiling :app:compileDebugKotlin transitively compiles Kotlin sources for all modules
+      # without invoking CMake or NDK.
+      - name: Compile Kotlin sources (no daemon, no build cache, in-process)
         env:
           ANDROID_SDK_ROOT: ${{ env.ANDROID_SDK_ROOT }}
         run: |
-          ./gradlew --no-configuration-cache \
-            :core:core-common:compileDebugKotlin \
-            :core:core-model:compileDebugKotlin \
-            :core:core-ui:compileDebugKotlin \
-            :data:data-database:compileDebugKotlin \
-            :data:data-datastore:compileDebugKotlin \
-            :data:data-network:compileDebugKotlin \
-            :data:data-repository:compileDebugKotlin \
-            :domain:domain-inference:compileDebugKotlin \
-            :feature:feature-chat:compileDebugKotlin \
-            :feature:feature-models:compileDebugKotlin \
-            :feature:feature-settings:compileDebugKotlin \
-            :feature:feature-conversations:compileDebugKotlin \
-            :app:compileDebugKotlin
+          ./gradlew :app:compileDebugKotlin \
+            --no-daemon \
+            --no-build-cache \
+            --no-configuration-cache \
+            --rerun-tasks \
+            -Dkotlin.compiler.execution.strategy=in-process
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@v3
         with:
-          category: "/language:kotlin"
+          category: "/language:java-kotlin"
 
   analyze-cpp:
     name: Analyze (cpp)
