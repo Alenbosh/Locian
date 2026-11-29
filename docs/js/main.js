@@ -276,22 +276,22 @@ class TaskQueue:
     const comments = [];
     escaped = escaped.replace(/(#.*)$/gm, (m) => {
       comments.push(m);
-      return `___COMMENT_${comments.length - 1}___`;
+      return `@@@COMMENT_${comments.length - 1}@@@`;
     });
 
     const strings = [];
-    escaped = escaped.replace(/("(?:[^"\\]|\\.)*")/g, (m) => {
+    escaped = escaped.replace(/(f?"(?:[^"\\]|\\.)*"|f?'(?:[^'\\]|\\.)*')/g, (m) => {
       strings.push(m);
-      return `___STRING_${strings.length - 1}___`;
+      return `@@@STRING_${strings.length - 1}@@@`;
     });
 
     escaped = escaped
-      .replace(/\b(import|from|class|def|async|await|while|with|as|for|in|return|True|False)\b/g, '<span style="color: #f43f5e; font-weight: 600;">$1</span>')
-      .replace(/\b(TaskQueue|Queue|Semaphore|Any|int|str)\b/g, '<span style="color: #38bdf8;">$1</span>')
-      .replace(/\b(\d+)\b/g, '<span style="color: #fb923c;">$1</span>');
+      .replace(/\b(import|from|class|def|async|await|while|with|as|for|in|return|True|False)\b/g, '<span class="hl-kwd">$1</span>')
+      .replace(/\b(TaskQueue|Queue|Semaphore|Any|int|str)\b/g, '<span class="hl-type">$1</span>')
+      .replace(/\b(\d+(?:\.\d+)?)\b/g, '<span class="hl-num">$1</span>');
 
-    escaped = escaped.replace(/___STRING_(\d+)___/g, (_, i) => `<span style="color: #a3e635;">${strings[i]}</span>`);
-    escaped = escaped.replace(/___COMMENT_(\d+)___/g, (_, i) => `<span style="color: #64748b; font-style: italic;">${comments[i]}</span>`);
+    escaped = escaped.replace(/@@@STRING_(\d+)@@@/g, (_, i) => `<span class="hl-str">${strings[i]}</span>`);
+    escaped = escaped.replace(/@@@COMMENT_(\d+)@@@/g, (_, i) => `<span class="hl-cmt">${comments[i]}</span>`);
 
     return escaped;
   }

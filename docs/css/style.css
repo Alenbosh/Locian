@@ -137,6 +137,13 @@ pre code {
   word-break: normal;
 }
 
+/* Code Syntax Highlighting */
+.hl-kwd { color: #f43f5e; font-weight: 600; }
+.hl-type { color: #38bdf8; font-weight: 500; }
+.hl-num { color: #fb923c; }
+.hl-str { color: #a3e635; }
+.hl-cmt { color: #64748b; font-style: italic; }
+
 /* Custom Scrollbar */
 ::-webkit-scrollbar {
   width: 10px;
@@ -587,17 +594,21 @@ pre code {
    ========================================================================== */
 .hero-showcase {
   display: grid;
-  grid-template-columns: 360px 1fr;
+  grid-template-columns: 360px minmax(0, 1fr);
   gap: 48px;
   align-items: center;
   background: radial-gradient(circle at center, rgba(250, 1, 14, 0.04) 0%, transparent 70%);
   padding: 16px 0;
+  width: 100%;
 }
 
 .showcase-visual {
   display: flex;
   justify-content: center;
   position: relative;
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
 }
 
 /* Ultra-Realistic Phone Frame */
@@ -692,6 +703,9 @@ pre code {
   padding: 36px;
   box-shadow: var(--shadow-md);
   backdrop-filter: blur(14px);
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
 }
 
 .showcase-tabs-nav {
@@ -2008,9 +2022,10 @@ pre code {
    ========================================================================== */
 @media (max-width: 1024px) {
   .hero-showcase {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     justify-items: center;
     gap: 32px;
+    width: 100%;
   }
   .hero-stats-ribbon {
     grid-template-columns: repeat(2, 1fr);
@@ -2019,9 +2034,10 @@ pre code {
     grid-template-columns: repeat(2, 1fr);
   }
   .sim-wrapper {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     justify-items: center;
     gap: 32px;
+    width: 100%;
   }
   .sim-phone {
     max-width: 440px;
@@ -2029,6 +2045,7 @@ pre code {
   }
   .sim-panel {
     max-width: 440px;
+    min-width: 0;
     width: 100%;
   }
   .calc-result-grid {
@@ -2112,18 +2129,25 @@ pre code {
   }
 
   /* Phone Showcase Mockup */
+  .hero-showcase {
+    grid-template-columns: minmax(0, 1fr);
+    width: 100%;
+  }
   .showcase-visual {
     width: 100%;
+    min-width: 0;
+    max-width: 100%;
     display: flex;
     justify-content: center;
   }
   .phone-frame {
+    margin: 0 auto;
     width: 100%;
-    max-width: 300px;
+    max-width: 280px;
     height: auto;
     aspect-ratio: 320 / 670;
-    border-radius: 42px;
-    padding: 10px;
+    border-radius: 40px;
+    padding: 9px;
     border-width: 3.5px;
   }
   .phone-screen {
@@ -2136,6 +2160,8 @@ pre code {
   }
   .showcase-tabs-card {
     width: 100%;
+    min-width: 0;
+    max-width: 100%;
     padding: 20px 16px;
   }
   .showcase-tabs-nav {
@@ -2396,7 +2422,8 @@ pre code {
 
   /* Compact Phone Mockup */
   .phone-frame {
-    max-width: 275px;
+    margin: 0 auto;
+    max-width: 265px;
     border-radius: 38px;
     padding: 8px;
     border-width: 3px;
@@ -2463,7 +2490,8 @@ pre code {
     font-size: 1.7rem;
   }
   .phone-frame {
-    max-width: 250px;
+    margin: 0 auto;
+    max-width: 245px;
     border-radius: 34px;
     padding: 7px;
   }
