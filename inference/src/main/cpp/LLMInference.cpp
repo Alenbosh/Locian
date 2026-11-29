@@ -95,28 +95,27 @@ LLMInference::loadModel(const char *model_path, float minP, float temperature, f
 
     _systemPrompt = (systemPrompt && strlen(systemPrompt) > 0) ? systemPrompt : "";
     if (!_systemPrompt.empty()) {
-        _messages.push_back({strdup("system"), strdup(_systemPrompt.c_str())});
+        _messages.push_back({"system", _systemPrompt});
     }
 
     if (chatTemplate == nullptr || strlen(chatTemplate) == 0) {
-        _chatTemplate = llama_model_chat_template(_model, nullptr);
+        const char* defaultTemplate = llama_model_chat_template(_model, nullptr);
+        _chatTemplate = defaultTemplate ? defaultTemplate : "";
     } else {
-        _chatTemplate = strdup(chatTemplate);
+        _chatTemplate = chatTemplate;
     }
     this->_storeChats = storeChats;
 }
 
 void
 LLMInference::addChatMessage(const char *message, const char *role) {
-    _messages.push_back({strdup(role), strdup(message)});
+    if (message && role) {
+        _messages.push_back({role, message});
+    }
 }
 
 void
 LLMInference::clearMessages() {
-    for (llama_chat_message& message : _messages) {
-        free(const_cast<char*>(message.role));
-        free(const_cast<char*>(message.content));
-    }
     _messages.clear();
     _response.clear();
     _cacheResponseTokens.clear();
@@ -128,7 +127,7 @@ LLMInference::clearMessages() {
         llama_memory_clear(llama_get_memory(_ctx), false);
     }
     if (!_systemPrompt.empty()) {
-        _messages.push_back({strdup("system"), strdup(_systemPrompt.c_str())});
+        _messages.push_back({"system", _systemPrompt});
     }
 }
 
@@ -170,22 +169,23 @@ LLMInference::startCompletion(const char *query) {
 
     // Ensure system prompt is at the beginning if configured
     if (!_systemPrompt.empty()) {
-        if (_messages.empty() || strcmp(_messages[0].role, "system") != 0) {
-            _messages.insert(_messages.begin(), {strdup("system"), strdup(_systemPrompt.c_str())});
+        if (_messages.empty() || _messages[0].role != "system") {
+            _messages.insert(_messages.begin(), {"system", _systemPrompt});
         }
     }
 
     addChatMessage(query, "user");
 
-    auto applyTemplate = [&](const std::vector<llama_chat_message>& msgs) -> std::pair<std::string, bool> {
+    auto applyTemplate = [&](const std::vector<ChatMessage>& msgs) -> std::pair<std::string, bool> {
         std::vector<common_chat_msg> chatMsgs;
-        for (const llama_chat_message& message : msgs) {
+        chatMsgs.reserve(msgs.size());
+        for (const ChatMessage& message : msgs) {
             common_chat_msg msg;
             msg.role    = message.role;
             msg.content = message.content;
             chatMsgs.push_back(msg);
         }
-        auto templates = common_chat_templates_init(_model, _chatTemplate ? _chatTemplate : "");
+        auto templates = common_chat_templates_init(_model, _chatTemplate.c_str());
 
         common_chat_templates_inputs inputs;
         inputs.messages = chatMsgs;
@@ -216,19 +216,15 @@ LLMInference::startCompletion(const char *query) {
     size_t reserveTokens = (contextSize > 512) ? 384 : (contextSize / 4);
     size_t maxPromptTokens = (contextSize > reserveTokens) ? (contextSize - reserveTokens) : contextSize;
 
-    size_t systemOffset = (!_systemPrompt.empty() && !_messages.empty() && strcmp(_messages[0].role, "system") == 0) ? 1 : 0;
+    size_t systemOffset = (!_systemPrompt.empty() && !_messages.empty() && _messages[0].role == "system") ? 1 : 0;
 
     while (_promptTokens.size() > maxPromptTokens && (_messages.size() - systemOffset) > 2) {
         LOGi("Prompt tokens (%zu) exceed threshold (%zu). Sliding context window...", _promptTokens.size(), maxPromptTokens);
-        // Free and erase the oldest non-system message turn (user query)
-        free(const_cast<char*>(_messages[systemOffset].role));
-        free(const_cast<char*>(_messages[systemOffset].content));
+        // Erase the oldest non-system message turn (user query)
         _messages.erase(_messages.begin() + systemOffset);
 
         // Also erase the following assistant turn if present
-        if ((_messages.size() - systemOffset) > 0 && strcmp(_messages[systemOffset].role, "assistant") == 0) {
-            free(const_cast<char*>(_messages[systemOffset].role));
-            free(const_cast<char*>(_messages[systemOffset].content));
+        if ((_messages.size() - systemOffset) > 0 && _messages[systemOffset].role == "assistant") {
             _messages.erase(_messages.begin() + systemOffset);
         }
 
@@ -417,10 +413,7 @@ LLMInference::stopCompletion() {
 }
 
 LLMInference::~LLMInference() {
-    for (llama_chat_message &message: _messages) {
-        free(const_cast<char *>(message.role));
-        free(const_cast<char *>(message.content));
-    }
+    _messages.clear();
     if (_ctx) llama_free(_ctx);
     if (_model) llama_model_free(_model);
     delete _batch;

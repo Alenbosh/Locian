@@ -25,6 +25,11 @@
 #include <string>
 #include <vector>
 
+struct ChatMessage {
+    std::string role;
+    std::string content;
+};
+
 class LLMInference {
     llama_context* _ctx       = nullptr;
     llama_model*   _model     = nullptr;
@@ -32,10 +37,10 @@ class LLMInference {
     llama_token    _currToken = 0;
     llama_batch*   _batch     = nullptr;
 
-    std::vector<llama_chat_message> _messages;
-    std::vector<char> _formattedMessages;
+    std::vector<ChatMessage> _messages;
+    std::vector<char>        _formattedMessages;
     std::vector<llama_token> _promptTokens;
-    const char*              _chatTemplate = nullptr;
+    std::string              _chatTemplate;
     std::string              _systemPrompt;
 
     std::string _response;
