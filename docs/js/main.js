@@ -157,7 +157,7 @@ function initSimulator() {
   let currentModel = 'qwen05';
 
   const modelsConfig = {
-    qwen05: { name: 'Qwen 2.5 0.5B', speed: 38.4, ttft: 180, ram: '~380 MB', speedMeter: 92 },
+    qwen05: { name: 'Qwen3 0.6B Instruct', speed: 38.4, ttft: 180, ram: '~461 MB', speedMeter: 92 },
     llama1b: { name: 'Llama 3.2 1B', speed: 24.2, ttft: 240, ram: '~770 MB', speedMeter: 75 },
     deepseek: { name: 'DeepSeek R1 1.5B', speed: 18.6, ttft: 310, ram: '~1.0 GB', speedMeter: 62 },
     qwen15: { name: 'Qwen 2.5 1.5B Coder', speed: 19.8, ttft: 290, ram: '~940 MB', speedMeter: 65 }
