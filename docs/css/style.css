@@ -2065,11 +2065,21 @@ pre code {
     padding: 0 16px;
   }
   .nav-menu,
+  .nav-badge,
+  .status-pill,
+  .nav-actions .btn-secondary,
   .nav-actions .btn-primary {
-    display: none;
+    display: none !important;
+  }
+  .nav-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
   }
   .mobile-nav-toggle {
     display: flex;
+    align-items: center;
+    justify-content: center;
   }
   .hero-section {
     padding-top: calc(var(--nav-height) + 24px);
@@ -2348,6 +2358,9 @@ pre code {
 @media (max-width: 480px) {
   .container {
     padding: 0 14px;
+  }
+  .brand-tagline {
+    display: none;
   }
   .hero-title {
     font-size: 1.95rem;
