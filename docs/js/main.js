@@ -268,15 +268,32 @@ class TaskQueue:
   }
 
   function highlightSyntax(code) {
-    return code
+    let escaped = code
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
+      .replace(/>/g, '&gt;');
+
+    const comments = [];
+    escaped = escaped.replace(/(#.*)$/gm, (m) => {
+      comments.push(m);
+      return `___COMMENT_${comments.length - 1}___`;
+    });
+
+    const strings = [];
+    escaped = escaped.replace(/("(?:[^"\\]|\\.)*")/g, (m) => {
+      strings.push(m);
+      return `___STRING_${strings.length - 1}___`;
+    });
+
+    escaped = escaped
       .replace(/\b(import|from|class|def|async|await|while|with|as|for|in|return|True|False)\b/g, '<span style="color: #f43f5e; font-weight: 600;">$1</span>')
       .replace(/\b(TaskQueue|Queue|Semaphore|Any|int|str)\b/g, '<span style="color: #38bdf8;">$1</span>')
-      .replace(/("(?:[^"\\]|\\.)*")/g, '<span style="color: #a3e635;">$1</span>')
-      .replace(/\b(\d+)\b/g, '<span style="color: #fb923c;">$1</span>')
-      .replace(/(#.*)$/gm, '<span style="color: #64748b; font-style: italic;">$1</span>');
+      .replace(/\b(\d+)\b/g, '<span style="color: #fb923c;">$1</span>');
+
+    escaped = escaped.replace(/___STRING_(\d+)___/g, (_, i) => `<span style="color: #a3e635;">${strings[i]}</span>`);
+    escaped = escaped.replace(/___COMMENT_(\d+)___/g, (_, i) => `<span style="color: #64748b; font-style: italic;">${comments[i]}</span>`);
+
+    return escaped;
   }
 
   function scrollScreenToBottom() {
