@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 💬 Discussion / Q&A
+    url: https://github.com/cipherAman/Locian/discussions
+    about: Ask questions, share ideas, or get help from the community.
+  - name: 🔒 Security Vulnerability
+    url: https://github.com/cipherAman/Locian/security/advisories/new
+    about: Report security vulnerabilities privately — never in a public issue.
+  - name: 📖 Documentation
+    url: https://cipherAman.github.io/Locian
+    about: Visit the official Locian documentation site.

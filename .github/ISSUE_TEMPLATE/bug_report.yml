@@ -1,70 +1,38 @@
-name: Bug Report
-description: Report a crash, incorrect behavior, or build failure
+name: 🐛 Bug Report
+description: Report a crash, incorrect behavior, or unexpected output.
+title: "[Bug]: "
 labels: ["bug", "needs-triage"]
 body:
+
   - type: markdown
     attributes:
       value: |
-        Search existing issues first. For security vulnerabilities,
-        use **Private Vulnerability Reporting** (not public issues).
+        > 🔍 Please [search existing issues](https://github.com/cipherAman/Locian/issues) before submitting.
+        > 🔒 For security issues, use [Private Vulnerability Reporting](https://github.com/cipherAman/Locian/security/advisories/new).
 
   - type: input
     id: device
     attributes:
-      label: Device Model
-      placeholder: e.g. Samsung Galaxy S23, Pixel 8 Pro, OnePlus 12
-    validations:
-      required: true
-
-  - type: input
-    id: android
-    attributes:
-      label: Android Version / API Level
-      placeholder: e.g. Android 14 / API 34
-    validations:
-      required: true
-
-  - type: input
-    id: app_version
-    attributes:
-      label: Locian Version
-      placeholder: e.g. 1.0.0
-    validations:
-      required: true
+      label: Device & Android Version
+      placeholder: "e.g. Pixel 8 Pro — Android 14"
 
   - type: input
     id: model
     attributes:
-      label: GGUF Model in Use
-      placeholder: e.g. Qwen 2.5 1.5B Q4_K_M, or custom GGUF filename
-    validations:
-      required: true
+      label: Model in Use
+      placeholder: "e.g. Qwen 2.5 1.5B Q4_K_M"
 
   - type: textarea
     id: description
     attributes:
-      label: Bug Description
-      description: What happened? What did you expect?
-    validations:
-      required: true
-
-  - type: textarea
-    id: steps
-    attributes:
-      label: Steps to Reproduce
-      placeholder: |
-        1. Open app
-        2. Load model X
-        3. Send message Y
-        4. See error
+      label: What happened?
+      description: What did you do, what went wrong, and what did you expect?
     validations:
       required: true
 
   - type: textarea
     id: logs
     attributes:
-      label: Logcat / Crash Output
-      description: |
-        Run: adb logcat -s Locian
-        Or attach the full crash log.
+      label: Logcat / Crash Log _(optional)_
+      description: Run `adb logcat -s Locian` and paste any relevant output.
       render: shell

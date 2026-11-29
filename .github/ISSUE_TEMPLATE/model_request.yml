@@ -1,53 +1,38 @@
-name: Model Catalog Request
-description: Request adding a GGUF model to the curated catalog
+name: 🤖 Model Request
+description: Request adding a GGUF model to the Locian catalog.
+title: "[Model Request]: "
 labels: ["model-request"]
 body:
+
+  - type: markdown
+    attributes:
+      value: |
+        > Models must be **open-source / permissively licensed** and available as a `.gguf` file.
+
   - type: input
     id: model_name
     attributes:
-      label: Model Name
-      placeholder: e.g. Mistral 7B Instruct v0.3
-    validations:
-      required: true
-
-  - type: input
-    id: quantization
-    attributes:
-      label: Recommended Quantization
-      placeholder: e.g. Q4_K_M
+      label: Model Name & Quantization
+      placeholder: "e.g. Mistral 7B Instruct v0.3 — Q4_K_M"
     validations:
       required: true
 
   - type: input
     id: hf_link
     attributes:
-      label: GGUF Download URL
-      placeholder: https://huggingface.co/...
+      label: GGUF Download Link
+      placeholder: "https://huggingface.co/..."
     validations:
       required: true
 
   - type: input
-    id: min_ram
+    id: license
     attributes:
-      label: Minimum RAM Requirement
-      placeholder: e.g. 4 GB
-    validations:
-      required: true
+      label: License _(optional)_
+      placeholder: "e.g. Apache 2.0, MIT, Llama 3 Community"
 
   - type: textarea
     id: justification
     attributes:
-      label: Why Should This Be Added?
-      description: What makes this valuable for mobile on-device use?
-    validations:
-      required: true
-
-  - type: checkboxes
-    id: checklist
-    attributes:
-      label: Checklist
-      options:
-        - label: Model is under an open-source or permissive license
-          required: true
-        - label: Tested and confirmed running on at least one Android device
-          required: true
+      label: Why should this be added? _(optional)_
+      placeholder: "It's great for mobile because ..."

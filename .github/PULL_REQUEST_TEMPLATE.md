@@ -1,16 +1,40 @@
 ## Summary
-<!-- One sentence: what does this PR do? -->
+<!-- One-sentence description of what this PR does and why. -->
 
 ## Related Issue
-Closes #<!-- issue number — required -->
+Closes # <!-- Required: link the issue this PR resolves -->
+
+---
 
 ## Type of Change
-- [ ] Bug fix
-- [ ] New feature
-- [ ] Refactor / code quality improvement
-- [ ] Documentation
-- [ ] Build system / CI change
-- [ ] Native C++ / NDK change
+<!-- Check all that apply -->
+- [ ] 🐛 Bug fix (non-breaking change that fixes an issue)
+- [ ] ✨ New feature (non-breaking change that adds functionality)
+- [ ] 💥 Breaking change (fix or feature that causes existing behavior to change)
+- [ ] ♻️ Refactor / code quality improvement (no behavior change)
+- [ ] 📖 Documentation update
+- [ ] 🔧 Build system / CI change
+- [ ] ⚙️ Native C++ / NDK change
+
+---
+
+## Testing Done
+<!-- What did you test? On which device and API level? -->
+
+| Device | Android Version | Test Result |
+|--------|----------------|-------------|
+|        |                |             |
+
+---
+
+## Screenshots / Recording _(if UI change)_
+<!-- Before / after screenshots or a screen recording. Delete section if not applicable. -->
+
+| Before | After |
+|--------|-------|
+|        |       |
+
+---
 
 ## Checklist
 - [ ] I have read [CONTRIBUTING.md](CONTRIBUTING.md)
@@ -19,10 +43,4 @@ Closes #<!-- issue number — required -->
 - [ ] `CHANGELOG.md` updated under `[Unreleased]`
 - [ ] New public APIs / functions have KDoc comments
 - [ ] If native code changed: tested on a physical ARM64 device (not just emulator)
-- [ ] If new library added: license is MIT or Apache 2.0 (no GPL)
-
-## Testing Done
-<!-- What did you test? On which device / API level? -->
-
-## Screenshots (if UI change)
-<!-- Before / after screenshots or screen recording -->
+- [ ] If a new library was added: license is MIT or Apache 2.0 (no GPL)
