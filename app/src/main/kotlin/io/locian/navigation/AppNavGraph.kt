@@ -23,6 +23,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import io.locian.feature.chat.ChatScreen
 import io.locian.feature.chat.ChatViewModel
+import io.locian.feature.models.BenchmarkScreen
 import io.locian.feature.models.ModelsScreen
 import io.locian.feature.models.ModelsViewModel
 import io.locian.feature.settings.SettingsScreen
@@ -31,6 +32,7 @@ import io.locian.feature.settings.SettingsViewModel
 object AppDestinations {
     const val CHAT = "chat"
     const val MODELS = "models"
+    const val BENCHMARKS = "benchmarks"
     const val SETTINGS = "settings"
 }
 
@@ -57,6 +59,13 @@ fun AppNavGraph(
             val modelsViewModel: ModelsViewModel = hiltViewModel()
             ModelsScreen(
                 viewModel = modelsViewModel,
+                onNavigateToBenchmarks = { navController.navigate(AppDestinations.BENCHMARKS) },
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+        composable(AppDestinations.BENCHMARKS) {
+            BenchmarkScreen(
+                viewModel = hiltViewModel(),
                 onNavigateBack = { navController.popBackStack() }
             )
         }

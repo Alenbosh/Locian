@@ -23,12 +23,14 @@ import io.locian.core.model.ChatRole
 import io.locian.core.model.InferenceConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flowOn
 import java.io.File
 import java.io.FileNotFoundException
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.coroutineContext
 
 class InferenceEngine(private val nativeLibDir: String? = null) {
 
@@ -250,6 +252,17 @@ class InferenceEngine(private val nativeLibDir: String? = null) {
             stopGeneration()
         }
     }.flowOn(Dispatchers.IO)
+
+    /** Runs a bounded generation on the dedicated benchmark engine that owns this native handle. */
+    suspend fun runBenchmark(prompt: String, maxSteps: Int) {
+        coroutineContext.ensureActive()
+        startCompletion(nativeHandle, prompt)
+        repeat(maxSteps) {
+            coroutineContext.ensureActive()
+            val piece = completionLoop(nativeHandle)
+            if (piece == null || piece == "[EOG]") return
+        }
+    }
 
     fun stopGeneration() {
         isInterrupted.set(true)

@@ -9,6 +9,9 @@ Versioning: [Semantic Versioning](https://semver.org/)
 
 ## [Unreleased]
 
+### Added
+- On-device comparison of generation speed and first-token latency for two installed models.
+
 ### Planned
 - Vulkan GPU compute backend for GPU-accelerated inference
 - Multi-modal GGUF support (LLaVA vision architecture)

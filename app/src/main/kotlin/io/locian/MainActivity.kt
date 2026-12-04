@@ -28,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import dagger.hilt.android.AndroidEntryPoint
 import io.locian.core.ui.theme.LocianTheme
@@ -91,6 +92,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun LocianAppRoot() {
     val navController = rememberNavController()
+    val currentEntry by navController.currentBackStackEntryAsState()
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val coroutineScope = rememberCoroutineScope()
 
@@ -100,6 +102,7 @@ fun LocianAppRoot() {
 
     ModalNavigationDrawer(
         drawerState = drawerState,
+        gesturesEnabled = currentEntry?.destination?.route != AppDestinations.BENCHMARKS,
         drawerContent = {
             ConversationsDrawerContent(
                 viewModel = conversationsViewModel,

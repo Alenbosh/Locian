@@ -18,10 +18,13 @@ package io.locian.data.repository
 import io.locian.core.common.AppResult
 import io.locian.core.model.ChatMessage
 import io.locian.core.model.InferenceConfig
+import io.locian.core.model.ModelBenchmarkMetrics
 import io.locian.domain.inference.repository.InferenceRepository
 import io.locian.domain.inference.repository.InferenceRequest
 import io.locian.inference.InferenceEngine
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -104,6 +107,41 @@ class InferenceRepositoryImpl @Inject constructor(
 
     override fun getContextSizeUsed(): Int {
         return inferenceEngine.getContextSizeUsed()
+    }
+
+    override suspend fun benchmarkModel(
+        modelPath: String,
+        config: InferenceConfig,
+        prompt: String,
+        maxSteps: Int
+    ): AppResult<ModelBenchmarkMetrics> = withContext(Dispatchers.IO) {
+        if (inferenceEngine.isModelLoaded) {
+            return@withContext AppResult.Error(
+                IllegalStateException("Use Unload RAM in Model Manager before running a benchmark.")
+            )
+        }
+
+        val benchmarkEngine = InferenceEngine()
+        try {
+            ensureActive()
+            check(benchmarkEngine.loadModel(modelPath, config)) { "Could not load the model." }
+            benchmarkEngine.runBenchmark(prompt, maxSteps)
+
+            val speed = benchmarkEngine.getResponseGenerationSpeed()
+            val firstTokenSeconds = benchmarkEngine.getTimeToFirstToken()
+            check(speed.isFinite() && speed > 0f && firstTokenSeconds.isFinite() && firstTokenSeconds > 0f) {
+                "The model finished before enough tokens were measured."
+            }
+            AppResult.Success(ModelBenchmarkMetrics(speed, firstTokenSeconds * 1000f))
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            AppResult.Error(error)
+        } catch (error: LinkageError) {
+            AppResult.Error(error, "The native inference engine is unavailable on this device.")
+        } finally {
+            benchmarkEngine.close()
+        }
     }
 
     override fun unloadModel() {

@@ -21,6 +21,7 @@ import io.locian.core.model.ContextMemory
 import io.locian.core.model.Conversation
 import io.locian.core.model.DownloadProgress
 import io.locian.core.model.InferenceConfig
+import io.locian.core.model.ModelBenchmarkMetrics
 import io.locian.core.model.ModelInfo
 import io.locian.core.model.ResponseLength
 import io.locian.core.model.RetrievedContext
@@ -50,6 +51,14 @@ interface InferenceRepository {
     fun getTimeToFirstTokenMs(): Long
     fun getContextSizeUsed(): Int
     fun unloadModel()
+
+    /** Measures a bounded inference run in a fresh model session. */
+    suspend fun benchmarkModel(
+        modelPath: String,
+        config: InferenceConfig,
+        prompt: String,
+        maxSteps: Int
+    ): AppResult<ModelBenchmarkMetrics>
 }
 
 interface ChatRepository {

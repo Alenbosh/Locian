@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -97,6 +98,7 @@ import io.locian.core.ui.theme.WarningAmber
 fun ModelsScreen(
     viewModel: ModelsViewModel,
     onNavigateBack: () -> Unit,
+    onNavigateToBenchmarks: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -138,6 +140,9 @@ fun ModelsScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = onNavigateToBenchmarks, enabled = !uiState.isLoadingModel) {
+                        Icon(Icons.Default.Speed, contentDescription = "Model benchmarks")
+                    }
                     IconButton(onClick = { filePickerLauncher.launch("*/*") }) {
                         Icon(Icons.Default.FolderOpen, contentDescription = "Import .GGUF")
                     }
