@@ -20,9 +20,13 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.locian.core.model.Conversation
 import io.locian.domain.inference.usecases.ManageConversationUseCase
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
@@ -30,21 +34,39 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 data class ConversationsUiState(
-    val conversations: List<Conversation> = emptyList()
+    val conversations: List<Conversation> = emptyList(),
+    val searchQuery: String = ""
 )
 
+@OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 @HiltViewModel
 class ConversationsViewModel @Inject constructor(
     private val manageConversationUseCase: ManageConversationUseCase
 ) : ViewModel() {
 
+    private val _searchQuery = MutableStateFlow("")
     private val _uiState = MutableStateFlow(ConversationsUiState())
     val uiState: StateFlow<ConversationsUiState> = _uiState.asStateFlow()
 
     init {
-        manageConversationUseCase.getAllConversations().onEach { list ->
-            _uiState.update { it.copy(conversations = list) }
-        }.launchIn(viewModelScope)
+        _searchQuery
+            .debounce(100)
+            .flatMapLatest { query ->
+                if (query.isBlank()) {
+                    manageConversationUseCase.getAllConversations()
+                } else {
+                    manageConversationUseCase.searchConversations(query)
+                }
+            }
+            .onEach { list ->
+                _uiState.update { it.copy(conversations = list) }
+            }
+            .launchIn(viewModelScope)
+    }
+
+    fun updateSearchQuery(query: String) {
+        _searchQuery.value = query
+        _uiState.update { it.copy(searchQuery = query) }
     }
 
     fun deleteConversation(id: Long) {

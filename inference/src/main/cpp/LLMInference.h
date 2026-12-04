@@ -22,6 +22,7 @@
 #include "chat.h"
 #include "common.h"
 #include "llama.h"
+#include <atomic>
 #include <string>
 #include <vector>
 
@@ -35,22 +36,33 @@ class LLMInference {
     llama_model*   _model     = nullptr;
     llama_sampler* _sampler   = nullptr;
     llama_token    _currToken = 0;
-    llama_batch*   _batch     = nullptr;
+    common_chat_templates_ptr _chatTemplates;
 
     std::vector<ChatMessage> _messages;
-    std::vector<char>        _formattedMessages;
     std::vector<llama_token> _promptTokens;
+    std::vector<llama_token> _evaluatedTokens;
+    std::vector<llama_token> _tokensToPrefill;
+    std::vector<llama_token> _pendingTokens;
+    size_t                   _prefillOffset = 0;
+    uint32_t                 _nBatch = 512;
+
     std::string              _chatTemplate;
     std::string              _systemPrompt;
+    std::string              _activeSystemPromptInKv;
+    bool                     _kvSessionActive = false;
 
     std::string _response;
     std::string _cacheResponseTokens;
     bool _storeChats = false;
     bool _promptPrefilledThink = false;
     bool _insideThink = false;
+    bool _enableThinking = true;
+    bool _stopOnNextLoop = false;
     int  _thinkingTokens = 0;
-    int  _maxThinkingTokens = 384;
-    std::vector<llama_token> _forceTokens;
+    int  _maxThinkingTokens = 256;
+    int  _maxResponseTokens = -1;
+    int  _generatedOutputTokens = 0;
+    std::atomic<bool> _abortRequested{false};
 
     int64_t _responseGenerationTime = 0;
     long    _responseNumTokens      = 0;
@@ -60,8 +72,14 @@ class LLMInference {
     int _nCtxUsed = 0;
 
     bool _isValidUtf8(const char* response);
+    std::string _stripThinkingBlocks(const std::string& text) const;
+    std::string _finishCompletion();
+    void _rollbackPartialKvCache();
+    void _prewarmSystemPrompt();
 
 public:
+    static void initBackends(const char* nativeLibDir);
+
     void loadModel(const char* modelPath, float minP, float temperature, float topP,
                    float repeatPenalty, int repeatLastN, bool storeChats, long contextSize,
                    const char* chatTemplate, const char* systemPrompt, int nThreads,
@@ -71,6 +89,8 @@ public:
 
     void clearMessages();
 
+    void setSystemPrompt(const char* systemPrompt);
+
     float getResponseGenerationSpeed() const;
 
     float getTimeToFirstToken() const;
@@ -78,6 +98,13 @@ public:
     int getContextSizeUsed() const;
 
     bool startCompletion(const char* query);
+
+    bool startCompletion(const char* query,
+                         const char* contextBlock,
+                         const char* systemPromptOverride,
+                         int maxNewTokens,
+                         int maxThinkingTokens,
+                         bool enableThinking);
 
     std::string completionLoop();
 

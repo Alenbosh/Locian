@@ -17,22 +17,27 @@ package io.locian.inference
 
 import android.os.Build
 import android.util.Log
+import io.locian.core.common.MessageContentParser
+import io.locian.core.model.ChatMessage
+import io.locian.core.model.ChatRole
 import io.locian.core.model.InferenceConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileNotFoundException
 import java.util.concurrent.atomic.AtomicBoolean
 
-class InferenceEngine {
+class InferenceEngine(private val nativeLibDir: String? = null) {
 
     companion object {
         private const val TAG = "InferenceEngine"
+        @Volatile
         private var isNativeLibraryLoaded = false
+        @Volatile
+        private var isBackendsInitialized = false
 
         init {
             loadNativeLibraries()
@@ -45,70 +50,49 @@ class InferenceEngine {
             if (isNativeLibraryLoaded) return
             try {
                 System.loadLibrary("locian_cpu_features")
-                val cpuFeatures = getCPUFeatures()
-                val hasFp16 = cpuFeatures.contains("fp16") || cpuFeatures.contains("fphp")
-                val hasDotProd = cpuFeatures.contains("dotprod") || cpuFeatures.contains("asimddp")
-                val hasI8mm = cpuFeatures.contains("i8mm")
-                val isAtLeastArmV84 = cpuFeatures.contains("dcpop") && cpuFeatures.contains("uscat")
-                val isAtLeastArmV82 = cpuFeatures.contains("asimd") && cpuFeatures.contains("crc32") && cpuFeatures.contains("aes")
-
-                val isEmulated = Build.HARDWARE.contains("goldfish") || Build.HARDWARE.contains("ranchu")
-
-                if (!isEmulated && isArm64()) {
-                    when {
-                        isAtLeastArmV84 && hasI8mm && hasFp16 && hasDotProd -> {
-                            loadLibrarySafely("locian_inference_v8_4_fp16_dotprod_i8mm")
-                        }
-                        isAtLeastArmV84 && hasFp16 && hasDotProd -> {
-                            loadLibrarySafely("locian_inference_v8_4_fp16_dotprod")
-                        }
-                        isAtLeastArmV82 && hasFp16 && hasDotProd -> {
-                            loadLibrarySafely("locian_inference_v8_2_fp16_dotprod")
-                        }
-                        isAtLeastArmV82 && hasFp16 -> {
-                            loadLibrarySafely("locian_inference_v8_2_fp16")
-                        }
-                        else -> {
-                            loadLibrarySafely("locian_inference_v8")
-                        }
-                    }
-                } else {
-                    loadLibrarySafely("locian_inference")
-                }
-                isNativeLibraryLoaded = true
-            } catch (e: Throwable) {
-                Log.w(TAG, "Native library load failed, trying fallback locian_inference", e)
-                try {
-                    System.loadLibrary("locian_inference")
-                    isNativeLibraryLoaded = true
-                } catch (fallbackError: Throwable) {
-                    Log.e(TAG, "Fatal: unable to load native inference library", fallbackError)
-                }
-            }
-        }
-
-        private fun loadLibrarySafely(libraryName: String) {
-            try {
-                Log.d(TAG, "Attempting to load: $libraryName")
-                System.loadLibrary(libraryName)
-                Log.i(TAG, "Successfully loaded native library: $libraryName")
-            } catch (t: Throwable) {
-                Log.w(TAG, "Failed loading $libraryName, falling back to locian_inference", t)
+                val cpuFeatures = runCatching { getCPUFeatures() }.getOrDefault("")
+                Log.i(TAG, "Detected CPU features: $cpuFeatures")
                 System.loadLibrary("locian_inference")
+                isNativeLibraryLoaded = true
+                Log.i(TAG, "Successfully loaded native inference library")
+            } catch (e: Throwable) {
+                Log.e(TAG, "Fatal: unable to load native inference library", e)
             }
-        }
-
-        private fun isArm64(): Boolean {
-            return Build.SUPPORTED_64_BIT_ABIS.any { it.equals("arm64-v8a", ignoreCase = true) }
         }
     }
 
+    init {
+        ensureBackendsInitialized()
+    }
+
+    private fun ensureBackendsInitialized() {
+        if (!isNativeLibraryLoaded || isBackendsInitialized) return
+        synchronized(InferenceEngine::class.java) {
+            if (!isBackendsInitialized) {
+                runCatching {
+                    initBackends(nativeLibDir)
+                    isBackendsInitialized = true
+                }.onFailure {
+                    Log.w(TAG, "Failed to initialize GGML backends from $nativeLibDir", it)
+                }
+            }
+        }
+    }
+
+    private val nativeLock = Any()
+    @Volatile
     private var nativeHandle: Long = 0L
+    @Volatile
+    private var syncedConversationId: Long? = null
     private val isInterrupted = AtomicBoolean(false)
     private val isGenerating = AtomicBoolean(false)
 
     val isModelLoaded: Boolean
         get() = nativeHandle != 0L
+
+    fun isSessionSyncedFor(conversationId: Long?): Boolean {
+        return nativeHandle != 0L && conversationId != null && syncedConversationId == conversationId
+    }
 
     fun loadModel(modelPath: String, config: InferenceConfig = InferenceConfig()): Boolean {
         val file = File(modelPath)
@@ -116,56 +100,143 @@ class InferenceEngine {
             throw FileNotFoundException("Model file does not exist at $modelPath")
         }
 
-        if (nativeHandle != 0L) {
-            close()
+        stopGeneration()
+        ensureBackendsInitialized()
+        synchronized(nativeLock) {
+            syncedConversationId = null
+            if (nativeHandle != 0L) {
+                close(nativeHandle)
+                nativeHandle = 0L
+            }
+
+            nativeHandle = loadModel(
+                modelPath = modelPath,
+                minP = config.minP,
+                temperature = config.temperature,
+                topP = config.topP,
+                repeatPenalty = config.repeatPenalty,
+                repeatLastN = 64,
+                storeChats = true,
+                contextSize = config.contextLength.toLong(),
+                chatTemplate = "",
+                systemPrompt = config.systemPrompt,
+                nThreads = config.nThreads,
+                useMmap = config.useMmap,
+                useMlock = config.useMlock
+            )
+
+            return nativeHandle != 0L
         }
-
-        nativeHandle = loadModel(
-            modelPath = modelPath,
-            minP = config.minP,
-            temperature = config.temperature,
-            topP = config.topP,
-            repeatPenalty = config.repeatPenalty,
-            repeatLastN = 64,
-            storeChats = true,
-            contextSize = config.contextLength.toLong(),
-            chatTemplate = "",
-            systemPrompt = config.systemPrompt,
-            nThreads = config.nThreads,
-            useMmap = config.useMmap,
-            useMlock = config.useMlock
-        )
-
-        return nativeHandle != 0L
     }
 
     fun addChatMessage(message: String, role: String) {
-        if (nativeHandle != 0L) {
-            addChatMessage(nativeHandle, message, role)
+        synchronized(nativeLock) {
+            if (nativeHandle != 0L) {
+                addChatMessage(nativeHandle, message, role)
+            }
         }
     }
 
     fun clearMessages() {
-        if (nativeHandle != 0L) {
-            clearMessages(nativeHandle)
+        stopGeneration()
+        ensureBackendsInitialized()
+        synchronized(nativeLock) {
+            syncedConversationId = null
+            if (nativeHandle != 0L) {
+                clearMessages(nativeHandle)
+            }
         }
     }
 
-    fun generate(prompt: String): Flow<String> = callbackFlow {
-        check(nativeHandle != 0L) { "Model is not loaded" }
+    /**
+     * Hydrates native LLM session state from persisted conversation history.
+     * Strips <think> blocks from assistant turns so KV context stays compact and fast.
+     */
+    fun syncConversationContext(
+        conversationId: Long?,
+        systemPrompt: String?,
+        history: List<ChatMessage>
+    ) {
+        stopGeneration()
+        ensureBackendsInitialized()
+        synchronized(nativeLock) {
+            val handle = nativeHandle
+            if (handle == 0L) return
+            clearMessages(handle)
+            if (systemPrompt != null) {
+                setSystemPrompt(handle, systemPrompt)
+            }
+            for (msg in history) {
+                val roleStr = when (msg.role) {
+                    ChatRole.USER -> "user"
+                    ChatRole.ASSISTANT -> "assistant"
+                    ChatRole.SYSTEM -> "system"
+                }
+                val content = if (msg.role == ChatRole.ASSISTANT) {
+                    MessageContentParser.stripThinkingBlocks(msg.content)
+                } else {
+                    msg.content
+                }
+                if (content.isNotBlank()) {
+                    addChatMessage(handle, content, roleStr)
+                }
+            }
+            syncedConversationId = conversationId
+        }
+    }
+
+    fun markSessionConversation(conversationId: Long?) {
+        syncedConversationId = conversationId
+    }
+
+    fun generate(
+        prompt: String,
+        contextBlock: String = "",
+        systemPromptOverride: String? = null,
+        maxNewTokens: Int = -1,
+        maxThinkingTokens: Int = 256,
+        enableThinking: Boolean = true
+    ): Flow<String> = callbackFlow {
+        val handle = nativeHandle
+        check(handle != 0L) { "Model is not loaded" }
         check(!isGenerating.getAndSet(true)) { "Generation is already in progress" }
         isInterrupted.set(false)
 
-        startCompletion(nativeHandle, prompt)
-
         try {
-            while (!isInterrupted.get()) {
-                val piece = completionLoop(nativeHandle)
+            synchronized(nativeLock) {
+                val activeHandle = nativeHandle
+                check(activeHandle != 0L) { "Model is not loaded" }
+                startCompletionWithOptions(
+                    modelPtr = activeHandle,
+                    prompt = prompt,
+                    contextBlock = contextBlock.ifBlank { null },
+                    systemPromptOverride = systemPromptOverride,
+                    maxNewTokens = maxNewTokens,
+                    maxThinkingTokens = maxThinkingTokens,
+                    enableThinking = enableThinking
+                )
+            }
+
+            while (true) {
+                val activeHandle = nativeHandle
+                if (activeHandle == 0L) break
+                val piece = synchronized(nativeLock) {
+                    if (nativeHandle == 0L) "[EOG]" else completionLoop(nativeHandle)
+                }
                 if (piece == null || piece == "[EOG]") {
                     break
                 }
                 if (piece.isNotEmpty()) {
                     trySend(piece)
+                }
+                if (isInterrupted.get()) {
+                    // Run one last completionLoop so native _finishCompletion() flushes partial reply into _messages
+                    synchronized(nativeLock) {
+                        if (nativeHandle != 0L) {
+                            completionLoop(nativeHandle)
+                        }
+                    }
+                    break
                 }
             }
         } catch (e: Throwable) {
@@ -182,33 +253,42 @@ class InferenceEngine {
 
     fun stopGeneration() {
         isInterrupted.set(true)
-        if (nativeHandle != 0L) {
-            stopCompletion(nativeHandle)
+        val handle = nativeHandle
+        if (handle != 0L) {
+            stopCompletion(handle)
         }
-        isGenerating.set(false)
     }
 
     fun getResponseGenerationSpeed(): Float {
-        return if (nativeHandle != 0L) getResponseGenerationSpeed(nativeHandle) else 0f
+        val handle = nativeHandle
+        return if (handle != 0L) getResponseGenerationSpeed(handle) else 0f
     }
 
     fun getTimeToFirstToken(): Float {
-        return if (nativeHandle != 0L) getTimeToFirstToken(nativeHandle) else 0f
+        val handle = nativeHandle
+        return if (handle != 0L) getTimeToFirstToken(handle) else 0f
     }
 
     fun getContextSizeUsed(): Int {
-        return if (nativeHandle != 0L) getContextSizeUsed(nativeHandle) else 0
+        val handle = nativeHandle
+        return if (handle != 0L) getContextSizeUsed(handle) else 0
     }
 
     fun close() {
-        if (nativeHandle != 0L) {
-            stopGeneration()
-            close(nativeHandle)
-            nativeHandle = 0L
+        stopGeneration()
+        ensureBackendsInitialized()
+        synchronized(nativeLock) {
+            syncedConversationId = null
+            if (nativeHandle != 0L) {
+                close(nativeHandle)
+                nativeHandle = 0L
+            }
         }
     }
 
     // Native methods
+    private external fun initBackends(nativeLibDir: String?)
+
     private external fun loadModel(
         modelPath: String,
         minP: Float,
@@ -227,7 +307,17 @@ class InferenceEngine {
 
     private external fun addChatMessage(modelPtr: Long, message: String, role: String)
     private external fun clearMessages(modelPtr: Long)
+    private external fun setSystemPrompt(modelPtr: Long, systemPrompt: String?)
     private external fun startCompletion(modelPtr: Long, prompt: String): Boolean
+    private external fun startCompletionWithOptions(
+        modelPtr: Long,
+        prompt: String,
+        contextBlock: String?,
+        systemPromptOverride: String?,
+        maxNewTokens: Int,
+        maxThinkingTokens: Int,
+        enableThinking: Boolean
+    ): Boolean
     private external fun completionLoop(modelPtr: Long): String?
     private external fun stopCompletion(modelPtr: Long)
     private external fun getResponseGenerationSpeed(modelPtr: Long): Float

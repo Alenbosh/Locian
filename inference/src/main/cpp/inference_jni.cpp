@@ -21,6 +21,19 @@
 #include "LLMInference.h"
 #include <jni.h>
 
+extern "C" JNIEXPORT void JNICALL
+Java_io_locian_inference_InferenceEngine_initBackends(
+    JNIEnv* env, jobject /*thiz*/, jstring nativeLibDir) {
+    if (nativeLibDir) {
+        jboolean isCopy = true;
+        const char* dirCstr = env->GetStringUTFChars(nativeLibDir, &isCopy);
+        LLMInference::initBackends(dirCstr);
+        env->ReleaseStringUTFChars(nativeLibDir, dirCstr);
+    } else {
+        LLMInference::initBackends(nullptr);
+    }
+}
+
 extern "C" JNIEXPORT jlong JNICALL
 Java_io_locian_inference_InferenceEngine_loadModel(
     JNIEnv* env, jobject thiz, jstring modelPath, jfloat minP,
@@ -78,6 +91,21 @@ Java_io_locian_inference_InferenceEngine_clearMessages(
     }
 }
 
+extern "C" JNIEXPORT void JNICALL
+Java_io_locian_inference_InferenceEngine_setSystemPrompt(
+    JNIEnv* env, jobject thiz, jlong modelPtr, jstring systemPrompt) {
+    auto* llmInference = reinterpret_cast<LLMInference*>(modelPtr);
+    if (!llmInference) return;
+    if (systemPrompt) {
+        jboolean isCopy = true;
+        const char* promptCstr = env->GetStringUTFChars(systemPrompt, &isCopy);
+        llmInference->setSystemPrompt(promptCstr);
+        env->ReleaseStringUTFChars(systemPrompt, promptCstr);
+    } else {
+        llmInference->setSystemPrompt("");
+    }
+}
+
 extern "C" JNIEXPORT jfloat JNICALL
 Java_io_locian_inference_InferenceEngine_getResponseGenerationSpeed(
     JNIEnv* env, jobject thiz, jlong modelPtr) {
@@ -126,6 +154,53 @@ Java_io_locian_inference_InferenceEngine_startCompletion(
         return JNI_FALSE;
     }
     env->ReleaseStringUTFChars(prompt, promptCstr);
+    return usedJinja ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_io_locian_inference_InferenceEngine_startCompletionWithOptions(
+    JNIEnv* env,
+    jobject thiz,
+    jlong modelPtr,
+    jstring prompt,
+    jstring contextBlock,
+    jstring systemPromptOverride,
+    jint maxNewTokens,
+    jint maxThinkingTokens,
+    jboolean enableThinking) {
+
+    auto* llmInference = reinterpret_cast<LLMInference*>(modelPtr);
+    if (!llmInference) {
+        env->ThrowNew(env->FindClass("java/lang/IllegalStateException"), "Model is not loaded");
+        return JNI_FALSE;
+    }
+
+    jboolean isCopy = true;
+    const char* promptCstr = prompt ? env->GetStringUTFChars(prompt, &isCopy) : nullptr;
+    const char* contextCstr = contextBlock ? env->GetStringUTFChars(contextBlock, &isCopy) : nullptr;
+    const char* sysCstr = systemPromptOverride ? env->GetStringUTFChars(systemPromptOverride, &isCopy) : nullptr;
+
+    bool usedJinja = false;
+    try {
+        usedJinja = llmInference->startCompletion(
+            promptCstr ? promptCstr : "",
+            contextCstr,
+            sysCstr,
+            static_cast<int>(maxNewTokens),
+            static_cast<int>(maxThinkingTokens),
+            enableThinking == JNI_TRUE
+        );
+    } catch (const std::exception& error) {
+        if (promptCstr) env->ReleaseStringUTFChars(prompt, promptCstr);
+        if (contextCstr) env->ReleaseStringUTFChars(contextBlock, contextCstr);
+        if (sysCstr) env->ReleaseStringUTFChars(systemPromptOverride, sysCstr);
+        env->ThrowNew(env->FindClass("java/lang/IllegalStateException"), error.what());
+        return JNI_FALSE;
+    }
+
+    if (promptCstr) env->ReleaseStringUTFChars(prompt, promptCstr);
+    if (contextCstr) env->ReleaseStringUTFChars(contextBlock, contextCstr);
+    if (sysCstr) env->ReleaseStringUTFChars(systemPromptOverride, sysCstr);
     return usedJinja ? JNI_TRUE : JNI_FALSE;
 }
 

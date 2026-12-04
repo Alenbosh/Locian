@@ -118,4 +118,14 @@ object MessageContentParser {
             isStillThinking = false
         )
     }
+
+    /**
+     * Extracts clean visible response text with internal <think>/<thought> blocks removed.
+     * Used when hydrating LLM conversation history or indexing messages for context retrieval.
+     */
+    fun stripThinkingBlocks(content: String): String {
+        if (content.isBlank()) return ""
+        val parsed = parse(content, isStreaming = false)
+        return parsed.response.ifBlank { content }.trim()
+    }
 }

@@ -121,6 +121,7 @@ import io.locian.core.common.Formatters
 import io.locian.core.common.MessageContentParser
 import io.locian.core.model.ChatMessage
 import io.locian.core.model.ChatRole
+import io.locian.core.model.ResponseLength
 import io.locian.core.ui.components.LocianAvatar
 import io.locian.core.ui.components.LocianFullLogo
 import io.locian.core.ui.components.MarkdownContent
@@ -165,6 +166,11 @@ fun ChatScreen(
         }
     }
 
+    val hasStreamItem = uiState.isGenerating && uiState.streamingText.isNotEmpty()
+    val hasMessagesOrStream = uiState.messages.isNotEmpty() || hasStreamItem
+    val bottomAnchorIndex = uiState.messages.size + (if (hasStreamItem) 1 else 0)
+    var previousMessageCount by remember(uiState.conversationId) { mutableStateOf(0) }
+
     // When the user drags and moves away from the bottom, mark as scrolled up
     LaunchedEffect(isDragged, listState.canScrollForward) {
         if (isDragged && listState.canScrollForward) {
@@ -179,26 +185,34 @@ fun ChatScreen(
         }
     }
 
-    // Auto-scroll when new messages are added
-    LaunchedEffect(uiState.messages.size) {
-        if (uiState.messages.isNotEmpty()) {
-            userScrolledUp = false
-            val totalCount = uiState.messages.size + (if (uiState.streamingText.isNotEmpty()) 1 else 0)
-            listState.animateScrollToItem((totalCount - 1).coerceAtLeast(0))
+    // Scroll to the bottom anchor when opening a conversation, sending a message, or finishing a reply
+    LaunchedEffect(uiState.conversationId, uiState.messages.size) {
+        val count = uiState.messages.size
+        if (count > 0) {
+            val lastMsg = uiState.messages.last()
+            if (previousMessageCount == 0) {
+                userScrolledUp = false
+                listState.scrollToItem(bottomAnchorIndex)
+            } else if (lastMsg.role == ChatRole.USER) {
+                userScrolledUp = false
+                listState.animateScrollToItem(bottomAnchorIndex)
+            } else if (!userScrolledUp && !isDragged) {
+                listState.scrollToItem(bottomAnchorIndex)
+            }
         }
+        previousMessageCount = count
     }
 
-    // Auto-scroll on incoming stream tokens ONLY if the user has not scrolled up and is not actively dragging
-    LaunchedEffect(uiState.streamingText) {
-        if (!userScrolledUp && !isDragged && uiState.streamingText.isNotEmpty()) {
-            val totalCount = uiState.messages.size + 1
-            listState.scrollToItem((totalCount - 1).coerceAtLeast(0))
+    // Keep pinned to the bottom anchor during streaming unless user scrolled up
+    LaunchedEffect(uiState.streamingText, userScrolledUp) {
+        if (!userScrolledUp && !isDragged && hasStreamItem) {
+            listState.scrollToItem(bottomAnchorIndex)
         }
     }
 
     val showScrollToBottom by remember {
         derivedStateOf {
-            !isAtBottom && (uiState.messages.isNotEmpty() || uiState.streamingText.isNotEmpty())
+            !isAtBottom && hasMessagesOrStream
         }
     }
 
@@ -258,7 +272,10 @@ fun ChatScreen(
                                         )
                                         Spacer(modifier = Modifier.width(5.dp))
                                         Text(
-                                            text = uiState.activeModelName ?: "Select Model",
+                                            text = when {
+                                                uiState.isWarmingUpModel -> "Loading ${uiState.activeModelName ?: "model"}..."
+                                                else -> uiState.activeModelName ?: "Select Model"
+                                            },
                                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                                             fontWeight = FontWeight.Medium,
                                             color = if (uiState.isModelLoaded) CyanNeon else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -315,7 +332,7 @@ fun ChatScreen(
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     if (uiState.conversationId == null && uiState.messages.isEmpty() && uiState.streamingText.isEmpty()) {
-                        item {
+                        item(key = "empty_state") {
                             EmptyChatState(
                                 isModelLoaded = uiState.isModelLoaded,
                                 onSelectModel = onNavigateToModels,
@@ -326,7 +343,7 @@ fun ChatScreen(
                             )
                         }
                     } else if (uiState.isLoadingConversation) {
-                        item {
+                        item(key = "loading_state") {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -346,9 +363,15 @@ fun ChatScreen(
                         MessageBubble(message = message, showThinking = uiState.showThinking)
                     }
 
-                    if (uiState.isGenerating && uiState.streamingText.isNotEmpty()) {
-                        item {
+                    if (hasStreamItem) {
+                        item(key = "streaming_bubble") {
                             AssistantStreamingBubble(text = uiState.streamingText, showThinking = uiState.showThinking)
+                        }
+                    }
+
+                    if (hasMessagesOrStream) {
+                        item(key = "bottom_anchor") {
+                            Spacer(modifier = Modifier.height(1.dp))
                         }
                     }
                 }
@@ -366,8 +389,7 @@ fun ChatScreen(
                         onClick = {
                             userScrolledUp = false
                             coroutineScope.launch {
-                                val totalCount = uiState.messages.size + (if (uiState.streamingText.isNotEmpty()) 1 else 0)
-                                listState.animateScrollToItem((totalCount - 1).coerceAtLeast(0))
+                                listState.animateScrollToItem(bottomAnchorIndex)
                             }
                         },
                         containerColor = MaterialTheme.colorScheme.surfaceVariant,
@@ -384,7 +406,7 @@ fun ChatScreen(
                 }
             }
 
-            // Integrated Pill Chat Input Dock
+            // Integrated Pill Chat Input Dock + Length Mode Selector
             ChatInputBar(
                 text = inputText,
                 onTextChange = { inputText = it },
@@ -396,7 +418,11 @@ fun ChatScreen(
                 },
                 isGenerating = uiState.isGenerating,
                 onStop = { viewModel.stopGeneration() },
-                isModelLoaded = uiState.isModelLoaded
+                isModelLoaded = uiState.isModelLoaded,
+                responseLength = uiState.responseLength,
+                onResponseLengthChange = { viewModel.setResponseLength(it) },
+                memoryCount = uiState.memoryCount,
+                usedRetrievedContext = uiState.usedRetrievedContext
             )
         }
     }
@@ -863,6 +889,10 @@ fun ChatInputBar(
     isGenerating: Boolean,
     onStop: () -> Unit,
     isModelLoaded: Boolean = true,
+    responseLength: ResponseLength = ResponseLength.BALANCED,
+    onResponseLengthChange: (ResponseLength) -> Unit = {},
+    memoryCount: Int = 0,
+    usedRetrievedContext: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     var isFocused by remember { mutableStateOf(false) }
@@ -880,13 +910,78 @@ fun ChatInputBar(
         label = "inputBorderWidth"
     )
 
-    Box(
+    Column(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
             .imePadding()
-            .padding(horizontal = 14.dp, vertical = 8.dp)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
+                    .border(
+                        0.5.dp,
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
+                        RoundedCornerShape(16.dp)
+                    )
+                    .padding(2.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ResponseLength.entries.forEach { option ->
+                    val selected = option == responseLength
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(
+                                if (selected) CyanNeon.copy(alpha = 0.18f)
+                                else Color.Transparent
+                            )
+                            .clickable(enabled = !isGenerating) {
+                                onResponseLengthChange(option)
+                            }
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = option.label,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (selected) CyanNeon
+                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                        )
+                    }
+                }
+            }
+
+            if (memoryCount > 0 || usedRetrievedContext) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = CyanNeon.copy(alpha = if (usedRetrievedContext) 0.14f else 0.08f),
+                    border = BorderStroke(
+                        0.5.dp,
+                        CyanNeon.copy(alpha = if (usedRetrievedContext) 0.4f else 0.2f)
+                    )
+                ) {
+                    Text(
+                        text = if (memoryCount > 0) "Memory • $memoryCount" else "Context",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        color = CyanNeon,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
+        }
+
         Row(
             modifier = Modifier
                 .fillMaxWidth()

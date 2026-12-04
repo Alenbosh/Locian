@@ -17,6 +17,7 @@ package io.locian.data.repository.di
 
 import android.content.Context
 import androidx.room.Room
+import androidx.room.RoomDatabase
 import dagger.Binds
 import dagger.Module
 import dagger.Provides
@@ -24,14 +25,17 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import io.locian.data.database.LocianDatabase
+import io.locian.data.database.dao.ContextMemoryDao
 import io.locian.data.database.dao.ConversationDao
 import io.locian.data.database.dao.DownloadedModelDao
 import io.locian.data.database.dao.MessageDao
 import io.locian.data.datastore.AppPreferences
 import io.locian.data.network.ModelDownloader
 import io.locian.data.repository.ChatRepositoryImpl
+import io.locian.data.repository.DatabaseTransactionRunner
 import io.locian.data.repository.InferenceRepositoryImpl
 import io.locian.data.repository.ModelRepositoryImpl
+import io.locian.data.repository.RoomTransactionRunner
 import io.locian.domain.inference.repository.ChatRepository
 import io.locian.domain.inference.repository.InferenceRepository
 import io.locian.domain.inference.repository.ModelRepository
@@ -53,6 +57,10 @@ abstract class RepositoryBindsModule {
     @Binds
     @Singleton
     abstract fun bindModelRepository(impl: ModelRepositoryImpl): ModelRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindTransactionRunner(impl: RoomTransactionRunner): DatabaseTransactionRunner
 }
 
 @Module
@@ -61,7 +69,9 @@ object DataModule {
 
     @Provides
     @Singleton
-    fun provideInferenceEngine(): InferenceEngine = InferenceEngine()
+    fun provideInferenceEngine(@ApplicationContext context: Context): InferenceEngine {
+        return InferenceEngine(context.applicationInfo.nativeLibraryDir)
+    }
 
     @Provides
     @Singleton
@@ -70,7 +80,12 @@ object DataModule {
             context,
             LocianDatabase::class.java,
             "locian.db"
-        ).fallbackToDestructiveMigration().build()
+        )
+            .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+            .addMigrations(LocianDatabase.MIGRATION_1_2)
+            .addCallback(LocianDatabase.PERFORMANCE_CALLBACK)
+            .fallbackToDestructiveMigration()
+            .build()
     }
 
     @Provides
@@ -78,6 +93,9 @@ object DataModule {
 
     @Provides
     fun provideMessageDao(db: LocianDatabase): MessageDao = db.messageDao()
+
+    @Provides
+    fun provideContextMemoryDao(db: LocianDatabase): ContextMemoryDao = db.contextMemoryDao()
 
     @Provides
     fun provideDownloadedModelDao(db: LocianDatabase): DownloadedModelDao = db.downloadedModelDao()

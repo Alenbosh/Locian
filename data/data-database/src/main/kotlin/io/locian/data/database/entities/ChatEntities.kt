@@ -17,19 +17,30 @@ package io.locian.data.database.entities
 
 import androidx.room.Entity
 import androidx.room.ForeignKey
+import androidx.room.Fts4
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import io.locian.core.model.ChatMessage
 import io.locian.core.model.ChatRole
+import io.locian.core.model.ContextMemory
 import io.locian.core.model.Conversation
+import io.locian.core.model.MemoryType
+import io.locian.core.model.ResponseLength
 
-@Entity(tableName = "conversations")
+@Entity(
+    tableName = "conversations",
+    indices = [Index("updatedAt")]
+)
 data class ConversationEntity(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0L,
     val title: String,
     val modelId: String,
     val systemPrompt: String?,
+    val contextSummary: String? = null,
+    val topicTags: String? = null,
+    val preferredResponseLength: String? = null,
+    val messageCount: Int = 0,
     val createdAt: Long,
     val updatedAt: Long
 ) {
@@ -38,6 +49,16 @@ data class ConversationEntity(
         title = title,
         modelId = modelId,
         systemPrompt = systemPrompt,
+        contextSummary = contextSummary,
+        topicTags = topicTags
+            ?.split(",")
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }
+            ?: emptyList(),
+        preferredResponseLength = preferredResponseLength?.let { raw ->
+            ResponseLength.entries.firstOrNull { it.name == raw }
+        },
+        messageCount = messageCount,
         createdAt = createdAt,
         updatedAt = updatedAt
     )
@@ -48,6 +69,10 @@ data class ConversationEntity(
             title = conv.title,
             modelId = conv.modelId,
             systemPrompt = conv.systemPrompt,
+            contextSummary = conv.contextSummary,
+            topicTags = conv.topicTags.takeIf { it.isNotEmpty() }?.joinToString(","),
+            preferredResponseLength = conv.preferredResponseLength?.name,
+            messageCount = conv.messageCount,
             createdAt = conv.createdAt,
             updatedAt = conv.updatedAt
         )
@@ -64,7 +89,7 @@ data class ConversationEntity(
             onDelete = ForeignKey.CASCADE
         )
     ],
-    indices = [Index("conversationId")]
+    indices = [Index(value = ["conversationId", "timestamp"])]
 )
 data class MessageEntity(
     @PrimaryKey
@@ -98,6 +123,67 @@ data class MessageEntity(
             tokensPerSecond = msg.tokensPerSecond,
             timeToFirstTokenMs = msg.timeToFirstTokenMs,
             totalTokens = msg.totalTokens
+        )
+    }
+}
+
+@Fts4(contentEntity = MessageEntity::class)
+@Entity(tableName = "messages_fts")
+data class MessageFtsEntity(
+    val content: String
+)
+
+@Entity(
+    tableName = "context_memories",
+    foreignKeys = [
+        ForeignKey(
+            entity = ConversationEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["conversationId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [
+        Index("conversationId"),
+        Index(value = ["memoryType", "importance"]),
+        Index("lastAccessedAt")
+    ]
+)
+data class ContextMemoryEntity(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0L,
+    val conversationId: Long? = null,
+    val memoryType: String,
+    val content: String,
+    val keywords: String,
+    val importance: Float,
+    val accessCount: Int = 0,
+    val createdAt: Long,
+    val lastAccessedAt: Long
+) {
+    fun toDomain(): ContextMemory = ContextMemory(
+        id = id,
+        conversationId = conversationId,
+        memoryType = try { MemoryType.valueOf(memoryType) } catch (e: Exception) { MemoryType.FACT },
+        content = content,
+        keywords = keywords.split(" ").filter { it.isNotBlank() },
+        importance = importance,
+        accessCount = accessCount,
+        createdAt = createdAt,
+        lastAccessedAt = lastAccessedAt
+    )
+
+    companion object {
+        fun fromDomain(memory: ContextMemory): ContextMemoryEntity = ContextMemoryEntity(
+            id = memory.id,
+            conversationId = memory.conversationId,
+            memoryType = memory.memoryType.name,
+            content = memory.content,
+            keywords = memory.keywords.joinToString(" "),
+            importance = memory.importance,
+            accessCount = memory.accessCount,
+            createdAt = memory.createdAt,
+            lastAccessedAt = memory.lastAccessedAt
         )
     }
 }

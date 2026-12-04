@@ -34,9 +34,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ChatBubbleOutline
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -135,10 +137,50 @@ fun ConversationsDrawerContent(
                 Text("New Conversation")
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Fast FTS4 Conversation & Message Search
+            OutlinedTextField(
+                value = uiState.searchQuery,
+                onValueChange = { viewModel.updateSearchQuery(it) },
+                placeholder = {
+                    Text(
+                        text = "Search chats & context...",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = "Search",
+                        modifier = Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                },
+                trailingIcon = {
+                    if (uiState.searchQuery.isNotEmpty()) {
+                        IconButton(
+                            onClick = { viewModel.updateSearchQuery("") },
+                            modifier = Modifier.size(24.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Clear search",
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                },
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodySmall,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
 
             Text(
-                text = "Chats",
+                text = if (uiState.searchQuery.isBlank()) "Chats" else "Matches (${uiState.conversations.size})",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontWeight = FontWeight.Bold
@@ -154,7 +196,7 @@ fun ConversationsDrawerContent(
                 if (uiState.conversations.isEmpty()) {
                     item {
                         Text(
-                            text = "No previous chats",
+                            text = if (uiState.searchQuery.isBlank()) "No previous chats" else "No matching conversations",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(vertical = 16.dp)
@@ -196,8 +238,20 @@ fun ConversationsDrawerContent(
                                     color = if (isSelected) CyanNeon else MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1
                                 )
+                                val subtitle = buildString {
+                                    append(Formatters.formatTimestamp(conv.updatedAt))
+                                    if (conv.messageCount > 0) {
+                                        append(" • ")
+                                        append(conv.messageCount)
+                                        append(" msgs")
+                                    }
+                                    conv.preferredResponseLength?.let { length ->
+                                        append(" • ")
+                                        append(length.label)
+                                    }
+                                }
                                 Text(
-                                    text = Formatters.formatTimestamp(conv.updatedAt),
+                                    text = subtitle,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                                     fontSize = 10.sp

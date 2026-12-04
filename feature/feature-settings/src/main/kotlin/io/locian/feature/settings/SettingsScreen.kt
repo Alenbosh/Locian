@@ -64,6 +64,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.locian.core.model.ResponseLength
 import io.locian.core.ui.components.LocianAvatar
 import io.locian.core.ui.theme.CyanNeon
 import java.util.Locale
@@ -232,6 +233,62 @@ fun SettingsScreen(
                         minLines = 3,
                         maxLines = 6,
                         shape = RoundedCornerShape(8.dp)
+                    )
+                }
+            }
+
+            // Response Length & Speed Mode
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Response Length & Speed",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Controls token budget, thinking depth, and local context window allocation.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ResponseLength.entries.forEach { length ->
+                            val selected = config.responseLength == length
+                            OutlinedButton(
+                                onClick = { viewModel.updateConfig(config.copy(responseLength = length)) },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(8.dp),
+                                border = androidx.compose.foundation.BorderStroke(
+                                    width = if (selected) 1.5.dp else 0.5.dp,
+                                    color = if (selected) CyanNeon else MaterialTheme.colorScheme.outlineVariant
+                                )
+                            ) {
+                                Text(
+                                    text = length.label,
+                                    color = if (selected) CyanNeon else MaterialTheme.colorScheme.onSurface,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = when (config.responseLength) {
+                            ResponseLength.SHORT -> "Short (~160 tokens): Fastest direct answers, skips thinking chain."
+                            ResponseLength.BALANCED -> "Balanced (~512 tokens): Fast structured answers with light context."
+                            ResponseLength.LONG -> "Long (~1536 tokens): Detailed explanations with deep memory context."
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = CyanNeon.copy(alpha = 0.9f)
                     )
                 }
             }

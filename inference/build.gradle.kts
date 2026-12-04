@@ -26,9 +26,11 @@ android {
                     "-DANDROID_STL=c++_shared",
                     "-DLLAMA_BUILD_COMMON=ON",
                     "-DLLAMA_CURL=OFF",
+                    "-DGGML_NATIVE=OFF",
                     "-DGGML_LLAMAFILE=OFF",
                     "-DGGML_OPENMP=OFF",
-                    "-DGGML_BACKEND_DL=OFF"
+                    "-DGGML_BACKEND_DL=ON",
+                    "-DGGML_CPU_ALL_VARIANTS=ON"
                 )
             }
         }

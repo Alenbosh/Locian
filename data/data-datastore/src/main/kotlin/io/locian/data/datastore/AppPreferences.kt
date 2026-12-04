@@ -25,6 +25,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import io.locian.core.model.InferenceConfig
+import io.locian.core.model.ResponseLength
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -44,6 +45,7 @@ class AppPreferences(private val context: Context) {
         val KEY_N_THREADS = intPreferencesKey("n_threads")
         val KEY_USE_MMAP = booleanPreferencesKey("use_mmap")
         val KEY_SYSTEM_PROMPT = stringPreferencesKey("system_prompt")
+        val KEY_RESPONSE_LENGTH = stringPreferencesKey("response_length")
         val KEY_DARK_THEME = booleanPreferencesKey("is_dark_theme")
         val KEY_SHOW_THINKING = booleanPreferencesKey("show_thinking")
     }
@@ -61,8 +63,13 @@ class AppPreferences(private val context: Context) {
             contextLength = prefs[KEY_CONTEXT_LENGTH] ?: 2048,
             nThreads = prefs[KEY_N_THREADS] ?: 4,
             useMmap = prefs[KEY_USE_MMAP] ?: true,
+            responseLength = parseResponseLength(prefs[KEY_RESPONSE_LENGTH]),
             systemPrompt = prefs[KEY_SYSTEM_PROMPT] ?: "You are Locian, a helpful and precise offline AI assistant running locally on the user's Android device. Provide direct, concise, and accurate answers. Keep internal reasoning concise."
         )
+    }
+
+    private fun parseResponseLength(raw: String?): ResponseLength {
+        return ResponseLength.entries.firstOrNull { it.name == raw } ?: ResponseLength.BALANCED
     }
 
     val isDarkTheme: Flow<Boolean?> = context.dataStore.data.map { it[KEY_DARK_THEME] }
@@ -93,7 +100,14 @@ class AppPreferences(private val context: Context) {
             prefs[KEY_CONTEXT_LENGTH] = config.contextLength
             prefs[KEY_N_THREADS] = config.nThreads
             prefs[KEY_USE_MMAP] = config.useMmap
+            prefs[KEY_RESPONSE_LENGTH] = config.responseLength.name
             prefs[KEY_SYSTEM_PROMPT] = config.systemPrompt
+        }
+    }
+
+    suspend fun setResponseLength(length: ResponseLength) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_RESPONSE_LENGTH] = length.name
         }
     }
 

@@ -23,6 +23,51 @@ data class Conversation(
     val title: String,
     val modelId: String = "",
     val systemPrompt: String? = null,
+    val contextSummary: String? = null,
+    val topicTags: List<String> = emptyList(),
+    val preferredResponseLength: ResponseLength? = null,
+    val messageCount: Int = 0,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis()
 )
+
+@Serializable
+enum class MemoryType {
+    FACT,
+    PREFERENCE,
+    TOPIC,
+    SUMMARY,
+    SNIPPET
+}
+
+@Serializable
+data class ContextMemory(
+    val id: Long = 0L,
+    val conversationId: Long? = null,
+    val memoryType: MemoryType = MemoryType.FACT,
+    val content: String,
+    val keywords: List<String> = emptyList(),
+    val importance: Float = 0.7f,
+    val accessCount: Int = 0,
+    val createdAt: Long = System.currentTimeMillis(),
+    val lastAccessedAt: Long = System.currentTimeMillis()
+)
+
+data class ContextSnippet(
+    val messageId: String,
+    val conversationId: Long,
+    val role: ChatRole,
+    val content: String,
+    val score: Float,
+    val timestamp: Long
+)
+
+data class RetrievedContext(
+    val conversationSummary: String? = null,
+    val relevantMemories: List<ContextMemory> = emptyList(),
+    val relevantSnippets: List<ContextSnippet> = emptyList(),
+    val formattedPromptBlock: String = ""
+) {
+    val hasContext: Boolean
+        get() = formattedPromptBlock.isNotBlank()
+}
