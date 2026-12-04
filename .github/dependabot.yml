@@ -9,25 +9,45 @@ updates:
       prefix: "chore(deps)"
     open-pull-requests-limit: 5
     ignore:
+      # AGP 8.9+ / 9.x requires Gradle 8.13+ (wrapper is pinned to 8.11.1) and compileSdk 36
       - dependency-name: "com.android.tools.build:gradle"
-        update-types: ["version-update:semver-major"]
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
       - dependency-name: "com.android.application"
-        update-types: ["version-update:semver-major"]
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
       - dependency-name: "com.android.library"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      # Kotlin & KSP must be upgraded together intentionally (and match Compose/Detekt compatibility)
+      - dependency-name: "org.jetbrains.kotlin*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "com.google.devtools.ksp*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      # Compose BOM (CalVer) & AndroidX libraries that bump compileSdk to 36+ (project uses compileSdk 35)
+      - dependency-name: "androidx.compose:compose-bom"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "androidx.core:core-ktx"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "androidx.activity:activity-compose"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "androidx.navigation:navigation-compose"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "androidx.lifecycle:*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      # Prevent breaking major jumps across other libraries/plugins
+      - dependency-name: "*"
         update-types: ["version-update:semver-major"]
     groups:
       compose:
-        patterns: ["androidx.compose.*"]
+        patterns: ["androidx.compose*"]
         update-types: ["minor", "patch"]
       androidx:
         patterns: ["androidx.*"]
-        exclude-patterns: ["androidx.compose.*"]
+        exclude-patterns: ["androidx.compose*"]
         update-types: ["minor", "patch"]
       hilt:
         patterns: ["com.google.dagger*"]
         update-types: ["minor", "patch"]
       kotlin:
-        patterns: ["org.jetbrains.kotlin*", "org.jetbrains.kotlinx*"]
+        patterns: ["org.jetbrains.kotlin*", "org.jetbrains.kotlinx*", "com.google.devtools.ksp*"]
         update-types: ["minor", "patch"]
 
   - package-ecosystem: "github-actions"
@@ -37,4 +57,12 @@ updates:
       day: "monday"
     commit-message:
       prefix: "chore(deps)"
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 3
+    ignore:
+      # Major GitHub Actions bumps (e.g. v4 -> v5/v6/v7) should be migrated manually
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      actions:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]

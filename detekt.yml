@@ -2,25 +2,28 @@ complexity:
   LongMethod:
     threshold: 60          # Composables can be long
   LongParameterList:
-    threshold: 8           # Hilt constructors can be large
+    functionThreshold: 8   # Hilt / Compose functions can have many parameters
+    constructorThreshold: 10
   CyclomaticComplexMethod:
     threshold: 15
   TooManyFunctions:
-    threshold: 20
+    thresholdInFiles: 20
+    thresholdInClasses: 20
+    thresholdInInterfaces: 20
+    thresholdInObjects: 20
+    thresholdInEnums: 20
 
 style:
   MagicNumber:
     active: false          # Too noisy for UI constants in Compose
+  MaxLineLength:
+    maxLineLength: 120
   UnusedImports:
     active: true
   UnusedPrivateMember:
     active: true
   ForbiddenComment:
     active: false          # Allow TODO comments
-
-formatting:
-  MaxLineLength:
-    maxLineLength: 120
 
 naming:
   FunctionNaming:
