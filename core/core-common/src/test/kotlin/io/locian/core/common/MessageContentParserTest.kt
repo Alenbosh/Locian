@@ -33,4 +33,14 @@ class MessageContentParserTest {
         assertNull(parsed.thinking)
         assertEquals("Plain answer without tags", parsed.response)
     }
+
+    @Test
+    fun `parse handles gemma channel thought tags and strips empty thinking only responses`() {
+        val gemma = "<|channel>thought\nVerifying capital city.\n<channel|>The capital of Japan is Tokyo."
+        val parsed = MessageContentParser.parse(gemma)
+        assertEquals("Verifying capital city.", parsed.thinking)
+        assertEquals("The capital of Japan is Tokyo.", parsed.response)
+        assertEquals("The capital of Japan is Tokyo.", MessageContentParser.stripThinkingBlocks(gemma))
+        assertEquals("", MessageContentParser.stripThinkingBlocks("<think>incomplete only</think>"))
+    }
 }

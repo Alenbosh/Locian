@@ -37,7 +37,7 @@ enum class ResponseLength(
     BALANCED(
         label = "Balanced",
         maxResponseTokens = 512,
-        maxThinkingTokens = 128,
+        maxThinkingTokens = 320,
         enableThinking = true,
         contextBudgetChars = 700,
         instructionHint = "Provide a clear, well-structured, balanced answer with key details."
@@ -45,7 +45,7 @@ enum class ResponseLength(
     LONG(
         label = "Long",
         maxResponseTokens = 1536,
-        maxThinkingTokens = 384,
+        maxThinkingTokens = 640,
         enableThinking = true,
         contextBudgetChars = 1400,
         instructionHint = "Provide a thorough, comprehensive, and well-structured response with clear explanations and examples."
@@ -54,15 +54,26 @@ enum class ResponseLength(
 
 @Serializable
 data class InferenceConfig(
-    val temperature: Float = 0.7f,
-    val minP: Float = 0.05f,
-    val topP: Float = 0.9f,
-    val repeatPenalty: Float = 1.10f,
+    val temperature: Float = DEFAULT_TEMPERATURE,
+    val minP: Float = DEFAULT_MIN_P,
+    val topP: Float = DEFAULT_TOP_P,
+    val repeatPenalty: Float = DEFAULT_REPEAT_PENALTY,
     val contextLength: Int = 2048,
     val nThreads: Int = 4,
     val useMmap: Boolean = true,
     val useMlock: Boolean = false,
     val nGpuLayers: Int = 0,
     val responseLength: ResponseLength = ResponseLength.BALANCED,
-    val systemPrompt: String = "You are Locian, a helpful and precise offline AI assistant running locally on the user's Android device. Provide direct, concise, and accurate answers. Keep internal reasoning concise."
-)
+    val systemPrompt: String = DEFAULT_SYSTEM_PROMPT
+) {
+    companion object {
+        const val DEFAULT_TEMPERATURE = 0.55f
+        const val DEFAULT_MIN_P = 0.08f
+        const val DEFAULT_TOP_P = 0.90f
+        const val DEFAULT_REPEAT_PENALTY = 1.05f
+        const val LEGACY_SYSTEM_PROMPT =
+            "You are Locian, a helpful and precise offline AI assistant running locally on the user's Android device. Provide direct, concise, and accurate answers. Keep internal reasoning concise."
+        const val DEFAULT_SYSTEM_PROMPT =
+            "You are Locian, a helpful and accurate offline AI assistant running locally on the user's Android device. Answer directly using verified facts. If you are uncertain or do not know something, say you are not sure instead of guessing or making up details."
+    }
+}

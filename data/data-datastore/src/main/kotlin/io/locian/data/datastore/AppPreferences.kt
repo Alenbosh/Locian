@@ -55,16 +55,30 @@ class AppPreferences(private val context: Context) {
     val activeModelName: Flow<String?> = context.dataStore.data.map { it[KEY_ACTIVE_MODEL_NAME] }
 
     val inferenceConfig: Flow<InferenceConfig> = context.dataStore.data.map { prefs ->
+        val storedSystemPrompt = prefs[KEY_SYSTEM_PROMPT]
+        val resolvedSystemPrompt = when {
+            storedSystemPrompt.isNullOrBlank() -> InferenceConfig.DEFAULT_SYSTEM_PROMPT
+            storedSystemPrompt == InferenceConfig.LEGACY_SYSTEM_PROMPT -> InferenceConfig.DEFAULT_SYSTEM_PROMPT
+            else -> storedSystemPrompt
+        }
+        val rawTemp = prefs[KEY_TEMPERATURE]
+        val rawTopP = prefs[KEY_TOP_P]
+        val rawMinP = prefs[KEY_MIN_P]
+        val rawRepeat = prefs[KEY_REPEAT_PENALTY]
+        val isExactLegacySamplingDefaults = rawTemp == 0.7f &&
+            rawTopP == 0.9f &&
+            rawMinP == 0.05f &&
+            rawRepeat == 1.10f
         InferenceConfig(
-            temperature = prefs[KEY_TEMPERATURE] ?: 0.7f,
-            topP = prefs[KEY_TOP_P] ?: 0.9f,
-            minP = prefs[KEY_MIN_P] ?: 0.05f,
-            repeatPenalty = prefs[KEY_REPEAT_PENALTY] ?: 1.10f,
+            temperature = if (isExactLegacySamplingDefaults || rawTemp == null) InferenceConfig.DEFAULT_TEMPERATURE else rawTemp,
+            topP = if (isExactLegacySamplingDefaults || rawTopP == null) InferenceConfig.DEFAULT_TOP_P else rawTopP,
+            minP = if (isExactLegacySamplingDefaults || rawMinP == null) InferenceConfig.DEFAULT_MIN_P else rawMinP,
+            repeatPenalty = if (isExactLegacySamplingDefaults || rawRepeat == null) InferenceConfig.DEFAULT_REPEAT_PENALTY else rawRepeat,
             contextLength = prefs[KEY_CONTEXT_LENGTH] ?: 2048,
             nThreads = prefs[KEY_N_THREADS] ?: 4,
             useMmap = prefs[KEY_USE_MMAP] ?: true,
             responseLength = parseResponseLength(prefs[KEY_RESPONSE_LENGTH]),
-            systemPrompt = prefs[KEY_SYSTEM_PROMPT] ?: "You are Locian, a helpful and precise offline AI assistant running locally on the user's Android device. Provide direct, concise, and accurate answers. Keep internal reasoning concise."
+            systemPrompt = resolvedSystemPrompt
         )
     }
 

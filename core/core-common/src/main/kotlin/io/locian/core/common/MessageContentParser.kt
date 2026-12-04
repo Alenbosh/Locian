@@ -27,15 +27,18 @@ data class ParsedMessage(
 
 object MessageContentParser {
 
+    private data class TagPair(val open: String, val close: String)
+
+    private val THINK_TAG_PAIRS = listOf(
+        TagPair("<think>", "</think>"),
+        TagPair("<thought>", "</thought>"),
+        TagPair("<|channel>thought", "<channel|>")
+    )
+
     /**
      * Parses message content into reasoning thinking block and clean response text.
-     * Handles:
-     * 1. Standard `<think>...</think>` tags
-     * 2. Unclosed `<think>...` (currently streaming reasoning)
-     * 3. Prefilled `<think>` from prompt templates where generation begins inside thinking
-     *    and only emits `</think>`
-     * 4. Alternative `<thought>...</thought>` tags
-     * 5. Standard non-reasoning responses
+     * Handles standard `<think>...</think>`, `<thought>...</thought>`, Gemma `<|channel>thought...<channel|>`,
+     * prefilled opening tags (only closing tag emitted), and unclosed streaming reasoning blocks.
      */
     fun parse(content: String, isStreaming: Boolean = false): ParsedMessage {
         val trimmed = content.trim()
@@ -43,75 +46,41 @@ object MessageContentParser {
             return ParsedMessage(thinking = null, response = "", isStillThinking = isStreaming)
         }
 
-        // Case 1: Standard <think>...</think>
-        if (content.contains("<think>")) {
-            val thinkStart = content.indexOf("<think>") + "<think>".length
-            if (content.contains("</think>")) {
-                val thinkEnd = content.indexOf("</think>")
-                val thinking = content.substring(thinkStart, thinkEnd).trim()
-                val response = content.substring(thinkEnd + "</think>".length).trimStart()
+        for (pair in THINK_TAG_PAIRS) {
+            val openIdx = content.indexOf(pair.open)
+            val closeIdx = content.indexOf(pair.close)
+
+            if (openIdx >= 0) {
+                val thinkStart = openIdx + pair.open.length
+                return if (closeIdx > openIdx) {
+                    val thinking = content.substring(thinkStart, closeIdx).trim()
+                    val response = content.substring(closeIdx + pair.close.length).trimStart()
+                    ParsedMessage(
+                        thinking = thinking.ifEmpty { null },
+                        response = response,
+                        isStillThinking = false
+                    )
+                } else {
+                    val thinking = content.substring(thinkStart).trimStart()
+                    ParsedMessage(
+                        thinking = thinking,
+                        response = if (!isStreaming && thinking.isNotBlank()) thinking else "",
+                        isStillThinking = isStreaming
+                    )
+                }
+            }
+
+            if (closeIdx >= 0) {
+                val thinking = content.substring(0, closeIdx).trim()
+                val response = content.substring(closeIdx + pair.close.length).trimStart()
                 return ParsedMessage(
                     thinking = thinking.ifEmpty { null },
                     response = response,
                     isStillThinking = false
                 )
-            } else {
-                // <think> opened but not closed yet
-                val thinking = content.substring(thinkStart).trimStart()
-                return ParsedMessage(
-                    thinking = thinking,
-                    response = if (!isStreaming && thinking.isNotBlank()) thinking else "",
-                    isStillThinking = isStreaming
-                )
             }
         }
 
-        // Case 2: Prefilled <think> where prompt opened <think> and model only emitted </think>
-        if (content.contains("</think>")) {
-            val thinkEnd = content.indexOf("</think>")
-            val thinking = content.substring(0, thinkEnd).trim()
-            val response = content.substring(thinkEnd + "</think>".length).trimStart()
-            return ParsedMessage(
-                thinking = thinking.ifEmpty { null },
-                response = response,
-                isStillThinking = false
-            )
-        }
-
-        // Case 3: <thought>...</thought>
-        if (content.contains("<thought>")) {
-            val thinkStart = content.indexOf("<thought>") + "<thought>".length
-            if (content.contains("</thought>")) {
-                val thinkEnd = content.indexOf("</thought>")
-                val thinking = content.substring(thinkStart, thinkEnd).trim()
-                val response = content.substring(thinkEnd + "</thought>".length).trimStart()
-                return ParsedMessage(
-                    thinking = thinking.ifEmpty { null },
-                    response = response,
-                    isStillThinking = false
-                )
-            } else {
-                val thinking = content.substring(thinkStart).trimStart()
-                return ParsedMessage(
-                    thinking = thinking,
-                    response = if (!isStreaming && thinking.isNotBlank()) thinking else "",
-                    isStillThinking = isStreaming
-                )
-            }
-        }
-
-        if (content.contains("</thought>")) {
-            val thinkEnd = content.indexOf("</thought>")
-            val thinking = content.substring(0, thinkEnd).trim()
-            val response = content.substring(thinkEnd + "</thought>".length).trimStart()
-            return ParsedMessage(
-                thinking = thinking.ifEmpty { null },
-                response = response,
-                isStillThinking = false
-            )
-        }
-
-        // Case 4: Normal content without reasoning tags
         return ParsedMessage(
             thinking = null,
             response = content,
@@ -120,12 +89,15 @@ object MessageContentParser {
     }
 
     /**
-     * Extracts clean visible response text with internal <think>/<thought> blocks removed.
+     * Extracts clean visible response text with internal reasoning blocks removed.
      * Used when hydrating LLM conversation history or indexing messages for context retrieval.
      */
     fun stripThinkingBlocks(content: String): String {
         if (content.isBlank()) return ""
         val parsed = parse(content, isStreaming = false)
+        if (parsed.thinking != null) {
+            return parsed.response.trim()
+        }
         return parsed.response.ifBlank { content }.trim()
     }
 }
