@@ -85,7 +85,8 @@ object ContextRetriever {
                     isTrivial = isTrivial,
                     nowMs = nowMs
                 )
-                if (score >= 0.28f) mem to score else null
+                val threshold = if (mem.conversationId == conversationId) 0.35f else 0.52f
+                if (score >= threshold) mem to score else null
             }
             .sortedByDescending { it.second }
             .map { it.first }
@@ -110,15 +111,17 @@ object ContextRetriever {
                     }.replace(Regex("""\s+"""), " ").trim()
                     if (clean.length < 10) return@mapNotNull null
 
+                    val isSameConv = msg.conversationId == conversationId
                     val score = scoreMessage(
                         cleanText = clean,
                         queryTokens = queryTokens,
                         queryBigrams = queryBigrams,
-                        isSameConversation = msg.conversationId == conversationId,
+                        isSameConversation = isSameConv,
                         timestamp = msg.timestamp,
                         nowMs = nowMs
                     )
-                    if (score >= 0.25f) {
+                    val threshold = if (isSameConv) 0.34f else 0.52f
+                    if (score >= threshold) {
                         ContextSnippet(
                             messageId = msg.id,
                             conversationId = msg.conversationId,
@@ -151,7 +154,7 @@ object ContextRetriever {
             val headerLen = if (sb.isEmpty()) "[Context from Local Memory]\n".length else 0
             if (sb.length + headerLen + line.length + 1 > maxBudgetChars) return false
             if (sb.isEmpty()) {
-                sb.append("[Context from Local Memory]\n")
+                sb.append("[Context from Local Memory - use only if directly relevant; ignore unrelated notes]\n")
             }
             sb.append(line).append('\n')
             return true
@@ -201,6 +204,8 @@ object ContextRetriever {
         )
     }
 
+    private data class OverlapStats(val score: Float, val matchedCount: Int)
+
     private fun scoreMemory(
         memory: ContextMemory,
         queryTokens: List<String>,
@@ -209,32 +214,46 @@ object ContextRetriever {
         isTrivial: Boolean,
         nowMs: Long
     ): Float {
-        val memTokens = memory.keywords.ifEmpty { ContextAnalyzer.tokenize(memory.content) }
-        val sameConvBoost = when {
-            memory.conversationId == currentConversationId -> 1.35f
-            memory.memoryType == MemoryType.PREFERENCE || memory.memoryType == MemoryType.FACT -> 1.15f
-            else -> 0.80f
-        }
-
+        val isSameConv = memory.conversationId == currentConversationId
         if (isTrivial || queryTokens.isEmpty()) {
-            // Only surface strong user preferences on trivial/ambiguous prompts
-            return if (memory.memoryType == MemoryType.PREFERENCE && memory.importance >= 0.90f) {
+            // Only surface strong same-conversation user preferences on trivial/ambiguous prompts
+            return if (isSameConv && memory.memoryType == MemoryType.PREFERENCE && memory.importance >= 0.90f) {
                 memory.importance * 0.45f
             } else {
                 0f
             }
         }
 
-        val overlap = computeWeightedOverlap(queryTokens, memTokens)
+        // Do not leak generic topic notes from unrelated conversations into another chat
+        if (!isSameConv && memory.memoryType == MemoryType.TOPIC) {
+            return 0f
+        }
+
+        val memTokens = memory.keywords.ifEmpty { ContextAnalyzer.tokenize(memory.content) }
+        val overlap = computeOverlap(queryTokens, memTokens)
+        val requiredMatches = if (!isSameConv && queryTokens.size >= 2) 2 else 1
+        if (overlap.matchedCount < requiredMatches && !(isSameConv && memory.memoryType == MemoryType.PREFERENCE)) {
+            return 0f
+        }
+        if (!isSameConv && overlap.score < 0.45f) {
+            return 0f
+        }
+
+        val sameConvBoost = when {
+            isSameConv -> 1.35f
+            memory.memoryType == MemoryType.PREFERENCE || memory.memoryType == MemoryType.FACT -> 1.05f
+            else -> 0.75f
+        }
+
         val memBigrams = ContextAnalyzer.bigrams(ContextAnalyzer.tokenize(memory.content))
         val bigramMatches = queryBigrams.count { it in memBigrams }
         val recency = computeRecencyWeight(memory.lastAccessedAt, nowMs)
 
-        // User preferences with high importance remain relevant even with modest lexical overlap
-        val baseScore = if (memory.memoryType == MemoryType.PREFERENCE && memory.conversationId == currentConversationId) {
-            maxOf(overlap, 0.25f)
+        // Same-conversation user preferences remain active with modest relevance
+        val baseScore = if (memory.memoryType == MemoryType.PREFERENCE && isSameConv) {
+            maxOf(overlap.score, 0.25f)
         } else {
-            overlap
+            overlap.score
         }
 
         return (baseScore + bigramMatches * 0.18f) * sameConvBoost * (0.55f + 0.45f * memory.importance) * recency
@@ -251,31 +270,42 @@ object ContextRetriever {
         val candTokens = ContextAnalyzer.tokenize(cleanText)
         if (candTokens.isEmpty()) return 0f
 
-        val overlap = computeWeightedOverlap(queryTokens, candTokens)
-        if (overlap <= 0f) return 0f
+        val overlap = computeOverlap(queryTokens, candTokens)
+        if (overlap.score <= 0f) return 0f
+
+        val requiredMatches = if (!isSameConversation && queryTokens.size >= 2) 2 else 1
+        if (overlap.matchedCount < requiredMatches) return 0f
+        if (!isSameConversation && overlap.score < 0.45f) return 0f
 
         val candBigrams = ContextAnalyzer.bigrams(candTokens)
         val bigramMatches = queryBigrams.count { it in candBigrams }
-        val convBoost = if (isSameConversation) 1.45f else 0.90f
+        val convBoost = if (isSameConversation) 1.45f else 0.85f
         val recency = computeRecencyWeight(timestamp, nowMs)
 
-        return (overlap + bigramMatches * 0.20f) * convBoost * recency
+        return (overlap.score + bigramMatches * 0.20f) * convBoost * recency
     }
 
-    private fun computeWeightedOverlap(queryTokens: List<String>, targetTokens: List<String>): Float {
-        if (queryTokens.isEmpty() || targetTokens.isEmpty()) return 0f
+    private fun computeOverlap(queryTokens: List<String>, targetTokens: List<String>): OverlapStats {
+        if (queryTokens.isEmpty() || targetTokens.isEmpty()) return OverlapStats(0f, 0)
         val targetSet = targetTokens.toSet()
         var matchedWeight = 0f
         var totalWeight = 0f
+        var matchedCount = 0
         for (q in queryTokens) {
             val termWeight = if (q.length >= 6 || q.any { it.isDigit() }) 1.4f else 1.0f
             totalWeight += termWeight
-            val matched = q in targetSet || (q.length >= 4 && targetSet.any { it.startsWith(q) || q.startsWith(it) })
+            val matched = q in targetSet || (
+                q.length >= 4 && targetSet.any { it.length >= 4 && (it.startsWith(q) || q.startsWith(it)) }
+            )
             if (matched) {
                 matchedWeight += termWeight
+                matchedCount++
             }
         }
-        return if (totalWeight == 0f) 0f else matchedWeight / totalWeight
+        return OverlapStats(
+            score = if (totalWeight == 0f) 0f else matchedWeight / totalWeight,
+            matchedCount = matchedCount
+        )
     }
 
     private fun computeRecencyWeight(timestampMs: Long, nowMs: Long): Float {

@@ -23,7 +23,7 @@
 <p align="center">
   <a href="https://cipheraman.github.io/Locian/"><strong>🌐 Live Website & Simulator</strong></a> •
   <a href="https://cipheraman.github.io/Locian/guide.html"><strong>📖 User Guide & Docs</strong></a> •
-  <a href="https://github.com/cipherAman/Locian/releases/latest"><strong>📥 Download APK (v1.0.0)</strong></a> •
+  <a href="https://github.com/cipherAman/Locian/releases/latest"><strong>📥 Download APK (v1.1.0)</strong></a> •
   <a href="#benchmarks"><strong>⚡ Benchmarks</strong></a> •
   <a href="#getting-started"><strong>🚀 Quickstart</strong></a>
 </p>

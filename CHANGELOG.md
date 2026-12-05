@@ -20,6 +20,27 @@ Versioning: [Semantic Versioning](https://semver.org/)
 
 ---
 
+## [1.1.0] — 2026-12-05
+
+> Major inference speed, memory intelligence, and accuracy release.
+
+### Added
+- **O(1) Multi-Turn KV Cache Reuse**: Incremental prompt delta decoding + system prefix prewarming on model load to eliminate quadratic multi-turn re-prefill latency
+- **Dynamic ARM CPU Feature Backends**: Enabled `GGML_BACKEND_DL` and `GGML_CPU_ALL_VARIANTS` with hardware runtime dispatch (`dotprod`, `fp16`, `i8mm`, baseline)
+- **Short / Balanced / Long Response Modes**: Quick selector pills in chat input bar tuning max output tokens, thinking budget, and retrieved memory budget, plus greeting fast-path
+- **Context-Aware Memory Database (Room v2 + FTS4)**: Added `context_memories`, SQLite FTS4 virtual message search, rolling conversation summaries, WAL mode, and composite query indices
+
+### Fixed
+- **Hallucination & Grounding Fixes**:
+  - Eliminated duplicate BOS token insertion when Jinja chat templates already emit `bos_token`
+  - Fixed forced `</think>` thinking-budget closure to tokenize with `parse_special = true`, wait for UTF-8/sentence boundaries, and honor model-specific thinking tags (`<think>`, `<thought>`, `<|channel>thought`)
+  - Added model-specific `additional_stops` and turn-delimiter stop guards, vocab `suppress_tokens` logit bias, and SWA partial-KV trim safety
+  - Removed stacked frequency/presence repetition penalties, kept Value KV cache in `F16` (`>= 4096` ctx), and tuned anti-hallucination sampling defaults (`temperature = 0.55`, `minP = 0.08`, `repeatPenalty = 1.05`, `top_k = 40`)
+  - Prevented user questions from being saved as `TOPIC` memories, tightened cross-conversation memory/FTS overlap thresholds, and grounded system & memory prompts
+- **Chat Auto-Scroll**: Fixed `LazyColumn` scroll-to-bottom anchor so reading the top of a streaming reply isn't overridden while generating
+
+---
+
 ## [1.0.0] — 2026-11-28
 
 > Initial open source release.

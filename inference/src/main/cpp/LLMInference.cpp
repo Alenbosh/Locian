@@ -22,10 +22,13 @@
 #include <android/log.h>
 #include <algorithm>
 #include <cctype>
+#include <atomic>
+#include <cmath>
 #include <cstring>
 #include <mutex>
 #include <stdexcept>
 #include <thread>
+#include <tuple>
 
 #define TAG "[LocianInference-Cpp]"
 #define LOGi(...) __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
@@ -126,7 +129,8 @@ LLMInference::loadModel(const char *model_path, float minP, float temperature, f
     ctx_params.no_perf = true;
     if (safeCtx >= 4096U) {
         ctx_params.type_k = GGML_TYPE_Q8_0;
-        ctx_params.type_v = GGML_TYPE_Q8_0;
+        // Keep Value cache in F16 to preserve attention precision on small GQA models
+        ctx_params.type_v = GGML_TYPE_F16;
     }
 
     _ctx = llama_init_from_model(_model, ctx_params);
@@ -145,17 +149,30 @@ LLMInference::loadModel(const char *model_path, float minP, float temperature, f
     sampler_params.no_perf = true;
     _sampler = llama_sampler_chain_init(sampler_params);
 
-    // Prune candidates first so penalties/top_p/min_p don't scan 150k-262k full vocabulary per token
-    llama_sampler_chain_add(_sampler, llama_sampler_init_top_k(64));
+    const llama_vocab* vocab = llama_model_get_vocab(_model);
+    int32_t nVocab = llama_vocab_n_tokens(vocab);
+
+    int32_t nSuppress = 0;
+    const llama_token* suppress = llama_vocab_get_suppress_tokens(vocab, &nSuppress);
+    if (suppress && nSuppress > 0) {
+        std::vector<llama_logit_bias> suppressBias;
+        suppressBias.reserve(nSuppress);
+        for (int32_t i = 0; i < nSuppress; ++i) {
+            suppressBias.push_back({suppress[i], -INFINITY});
+        }
+        llama_sampler_chain_add(_sampler, llama_sampler_init_logit_bias(nVocab, suppressBias.size(), suppressBias.data()));
+    }
+
+    // Prune candidates first so penalties/top_p/min_p don't scan full vocabulary per token
+    llama_sampler_chain_add(_sampler, llama_sampler_init_top_k(40));
 
     if (repeatPenalty > 1.0f && repeatLastN > 0) {
-        int32_t nVocab = llama_vocab_n_tokens(llama_model_get_vocab(_model));
         llama_sampler_chain_add(_sampler, llama_sampler_init_penalties(
             nVocab,
             repeatLastN,
             repeatPenalty,
-            0.05f,
-            0.05f
+            0.0f,
+            0.0f
         ));
     }
     if (topP > 0.0f && topP < 1.0f) {
@@ -171,6 +188,10 @@ LLMInference::loadModel(const char *model_path, float minP, float temperature, f
     _evaluatedTokens.clear();
     _tokensToPrefill.clear();
     _pendingTokens.clear();
+    _supportsThinkingToggle = true;
+    _thinkingStartTag = "<think>";
+    _thinkingEndTag = "</think>";
+    _resetStopStrings({});
 
     _systemPrompt = (systemPrompt && strlen(systemPrompt) > 0) ? systemPrompt : "";
     if (!_systemPrompt.empty()) {
@@ -224,7 +245,7 @@ LLMInference::_prewarmSystemPrompt() {
 
     std::string sysPrefix = probe.substr(0, pos);
     const llama_vocab* vocab = llama_model_get_vocab(_model);
-    std::vector<llama_token> prefixTokens = common_tokenize(vocab, sysPrefix, true, true);
+    std::vector<llama_token> prefixTokens = _tokenizeChatPrompt(vocab, sysPrefix);
     if (prefixTokens.empty() || prefixTokens.size() >= llama_n_ctx(_ctx) / 2) return;
 
     llama_memory_t mem = llama_get_memory(_ctx);
@@ -279,11 +300,54 @@ LLMInference::_stripThinkingBlocks(const std::string& text) const {
 
     std::string cleaned = stripTagPair(text, "<think>", "</think>");
     cleaned = stripTagPair(cleaned, "<thought>", "</thought>");
+    cleaned = stripTagPair(cleaned, "<|channel>thought", "<channel|>");
 
     size_t first = cleaned.find_first_not_of(" \t\r\n");
     if (first == std::string::npos) return "";
     size_t last = cleaned.find_last_not_of(" \t\r\n");
     return cleaned.substr(first, last - first + 1);
+}
+
+std::vector<llama_token>
+LLMInference::_tokenizeChatPrompt(const llama_vocab* vocab, const std::string& prompt) const {
+    // Tokenize formatted chat prompt with add_special=false so templates starting with {{bos_token}}
+    // never produce duplicate BOS tokens; prepend BOS once only if required and not already present.
+    std::vector<llama_token> tokens = common_tokenize(vocab, prompt, false, true);
+    if (llama_vocab_get_add_bos(vocab)) {
+        llama_token bos = llama_vocab_bos(vocab);
+        if (bos != LLAMA_TOKEN_NULL && (tokens.empty() || tokens[0] != bos)) {
+            tokens.insert(tokens.begin(), bos);
+        }
+    }
+    return tokens;
+}
+
+void
+LLMInference::_resetStopStrings(const std::vector<std::string>& templateStops) {
+    _stopStrings = {
+        "<|eot_id|>",
+        "<|end_of_text|>",
+        "<|im_end|>",
+        "<|im_start|>",
+        "<end_of_turn>",
+        "<start_of_turn>",
+        "<|endoftext|>",
+        "<｜end▁of▁sentence｜>",
+        "<｜User｜>",
+        "<｜Assistant｜>",
+        "<｜user｜>",
+        "<|user|>",
+        "<|assistant|>",
+        "<|turn>",
+        "<turn|>",
+        "<|end|>",
+        "<|EOT|>"
+    };
+    for (const auto& s : templateStops) {
+        if (!s.empty() && std::find(_stopStrings.begin(), _stopStrings.end(), s) == _stopStrings.end()) {
+            _stopStrings.push_back(s);
+        }
+    }
 }
 
 void
@@ -411,7 +475,7 @@ LLMInference::startCompletion(const char *query,
 
     auto applyTemplateRaw = [&](const std::vector<common_chat_msg>& chatMsgs,
                                 bool addGenerationPrompt,
-                                bool useThinking) -> std::pair<std::string, bool> {
+                                bool useThinking) -> std::tuple<std::string, bool, common_chat_params> {
         if (!_chatTemplates) {
             _chatTemplates = common_chat_templates_init(_model, _chatTemplate.c_str());
         }
@@ -422,21 +486,21 @@ LLMInference::startCompletion(const char *query,
         inputs.add_generation_prompt = addGenerationPrompt;
         inputs.enable_thinking = useThinking;
 
-        std::string promptStr;
+        common_chat_params chatParams;
         bool usedJinja = true;
         try {
-            promptStr = common_chat_templates_apply(_chatTemplates.get(), inputs).prompt.str();
+            chatParams = common_chat_templates_apply(_chatTemplates.get(), inputs);
         } catch (const std::exception &e) {
             LOGe("Jinja template failed: %s — retrying with legacy renderer", e.what());
             inputs.use_jinja = false;
             inputs.chat_template_kwargs.clear();
-            promptStr = common_chat_templates_apply(_chatTemplates.get(), inputs).prompt.str();
+            chatParams = common_chat_templates_apply(_chatTemplates.get(), inputs);
             usedJinja = false;
         }
-        return {promptStr, usedJinja};
+        return {chatParams.prompt.str(), usedJinja, std::move(chatParams)};
     };
 
-    auto applyTemplate = [&](const std::vector<ChatMessage>& msgs, bool includeContext) -> std::pair<std::string, bool> {
+    auto applyTemplate = [&](const std::vector<ChatMessage>& msgs, bool includeContext) -> std::tuple<std::string, bool, common_chat_params> {
         std::vector<common_chat_msg> chatMsgs;
         chatMsgs.reserve(msgs.size());
         int lastUserIdx = -1;
@@ -460,22 +524,39 @@ LLMInference::startCompletion(const char *query,
         return applyTemplateRaw(chatMsgs, true, enableThinking);
     };
 
-    auto finalizeThinkPrefill = [&](std::string& formattedPrompt) {
+    auto finalizeThinkPrefill = [&](std::string& formattedPrompt, const common_chat_params& chatParams) {
         _promptPrefilledThink = false;
         _insideThink = false;
         _thinkingTokens = 0;
-        size_t lastThink = formattedPrompt.rfind("<think>");
+
+        _thinkingStartTag = !chatParams.thinking_start_tag.empty() ? chatParams.thinking_start_tag : "<think>";
+        _thinkingEndTag = "</think>";
+        for (const auto& tag : chatParams.thinking_end_tags) {
+            if (!tag.empty()) {
+                _thinkingEndTag = tag;
+                break;
+            }
+        }
+        _resetStopStrings(chatParams.additional_stops);
+
+        size_t lastThink = formattedPrompt.rfind(_thinkingStartTag);
+        if (lastThink == std::string::npos && _thinkingStartTag != "<think>") {
+            lastThink = formattedPrompt.rfind("<think>");
+            if (lastThink != std::string::npos) {
+                _thinkingStartTag = "<think>";
+                _thinkingEndTag = "</think>";
+            }
+        }
         if (lastThink != std::string::npos) {
-            size_t lastCloseThink = formattedPrompt.rfind("</think>");
+            size_t lastCloseThink = formattedPrompt.rfind(_thinkingEndTag);
             if (lastCloseThink == std::string::npos || lastCloseThink < lastThink) {
                 if (!enableThinking || _maxThinkingTokens <= 0) {
-                    // Close prefilled <think> directly in prompt so Short/Fast mode skips thinking overhead
-                    formattedPrompt += "\n</think>\n\n";
-                    LOGi("Auto-closed prefilled <think> tag for fast non-thinking response");
+                    formattedPrompt += "\n" + _thinkingEndTag + "\n\n";
+                    LOGi("Auto-closed prefilled %s tag for fast non-thinking response", _thinkingStartTag.c_str());
                 } else {
                     _promptPrefilledThink = true;
                     _insideThink = true;
-                    LOGi("Detected unclosed <think> tag prefilled in prompt");
+                    LOGi("Detected unclosed %s tag prefilled in prompt", _thinkingStartTag.c_str());
                 }
             }
         }
@@ -509,14 +590,14 @@ LLMInference::startCompletion(const char *query,
         dummyAss.content = kMarker;
         probeMsgs.push_back(std::move(dummyAss));
 
-        auto [fmtPast, pastJinja] = applyTemplateRaw(probeMsgs, false, enableThinking);
+        auto [fmtPast, pastJinja, pastChatParams] = applyTemplateRaw(probeMsgs, false, enableThinking);
 
         common_chat_msg newUser;
         newUser.role = "user";
         newUser.content = latestUserContent;
         probeMsgs.push_back(std::move(newUser));
 
-        auto [fmtWithNew, newJinja] = applyTemplateRaw(probeMsgs, true, enableThinking);
+        auto [fmtWithNew, newJinja, newChatParams] = applyTemplateRaw(probeMsgs, true, enableThinking);
 
         size_t markerPos = fmtPast.rfind(kMarker);
         if (markerPos != std::string::npos &&
@@ -525,7 +606,7 @@ LLMInference::startCompletion(const char *query,
             std::string turnClosingDelimiter = fmtPast.substr(markerPos + strlen(kMarker));
             std::string newUserPromptPart = fmtWithNew.substr(fmtPast.size());
             std::string deltaPrompt = turnClosingDelimiter + newUserPromptPart;
-            finalizeThinkPrefill(deltaPrompt);
+            finalizeThinkPrefill(deltaPrompt, newChatParams);
 
             std::vector<llama_token> deltaTokens = common_tokenize(vocab, deltaPrompt, false, true);
             llama_memory_t mem = llama_get_memory(_ctx);
@@ -545,10 +626,10 @@ LLMInference::startCompletion(const char *query,
         }
     }
 
-    auto [prompt, usedJinja] = applyTemplate(_messages, !contextStr.empty());
+    auto [prompt, usedJinja, chatParams] = applyTemplate(_messages, !contextStr.empty());
 
-    finalizeThinkPrefill(prompt);
-    _promptTokens = common_tokenize(vocab, prompt, true, true);
+    finalizeThinkPrefill(prompt, chatParams);
+    _promptTokens = _tokenizeChatPrompt(vocab, prompt);
 
     size_t systemOffset = (!_messages.empty() && _messages[0].role == "system") ? 1 : 0;
 
@@ -559,21 +640,21 @@ LLMInference::startCompletion(const char *query,
             _messages.erase(_messages.begin() + systemOffset);
         }
 
-        auto [newPrompt, newJinja] = applyTemplate(_messages, !contextStr.empty());
+        auto [newPrompt, newJinja, newParams] = applyTemplate(_messages, !contextStr.empty());
         prompt = std::move(newPrompt);
         usedJinja = newJinja;
-        finalizeThinkPrefill(prompt);
-        _promptTokens = common_tokenize(vocab, prompt, true, true);
+        finalizeThinkPrefill(prompt, newParams);
+        _promptTokens = _tokenizeChatPrompt(vocab, prompt);
     }
 
     // If prompt still exceeds maxPromptTokens even with minimal history, drop injected context block first
     if (_promptTokens.size() > maxPromptTokens && !contextStr.empty()) {
         LOGi("Prompt still exceeds budget (%zu > %zu); dropping retrieved context block", _promptTokens.size(), maxPromptTokens);
-        auto [newPrompt, newJinja] = applyTemplate(_messages, false);
+        auto [newPrompt, newJinja, newParams] = applyTemplate(_messages, false);
         prompt = std::move(newPrompt);
         usedJinja = newJinja;
-        finalizeThinkPrefill(prompt);
-        _promptTokens = common_tokenize(vocab, prompt, true, true);
+        finalizeThinkPrefill(prompt, newParams);
+        _promptTokens = _tokenizeChatPrompt(vocab, prompt);
     }
 
     // Hard safety cap so llama_decode never overflows n_ctx
@@ -594,6 +675,12 @@ LLMInference::startCompletion(const char *query,
         while (lcp < limit && _evaluatedTokens[lcp] == _promptTokens[lcp]) {
             ++lcp;
         }
+    }
+
+    int32_t nSwa = llama_model_n_swa(_model);
+    if (lcp < _evaluatedTokens.size() && nSwa > 0 && _evaluatedTokens.size() > static_cast<size_t>(nSwa)) {
+        // SWA caches may have evicted early positions; rebuild cleanly rather than attending across gaps.
+        lcp = 0;
     }
 
     if (lcp == 0) {
@@ -669,7 +756,7 @@ LLMInference::_finishCompletion() {
     bool wasAborted = _abortRequested.load(std::memory_order_relaxed);
     bool closedThinkForcefully = false;
     if (_insideThink) {
-        _response += "\n</think>\n";
+        _response += "\n" + _thinkingEndTag + "\n";
         _insideThink = false;
         closedThinkForcefully = true;
     }
@@ -709,8 +796,9 @@ LLMInference::completionLoop() {
         _promptPrefilledThink = false;
         _insideThink = true;
         _thinkingTokens = 0;
-        _response += "<think>\n";
-        return "<think>\n";
+        std::string openChunk = _thinkingStartTag + "\n";
+        _response += openChunk;
+        return openChunk;
     }
 
     uint32_t contextSize = llama_n_ctx(_ctx);
@@ -788,31 +876,37 @@ LLMInference::completionLoop() {
 
     std::string piece = common_token_to_piece(_ctx, _currToken, true);
 
-    if (piece == "<|eot_id|>" || piece == "<|end_of_text|>" || piece == "<|im_end|>" ||
-        piece == "<end_of_turn>" || piece == "<|endoftext|>") {
+    if (std::find(_stopStrings.begin(), _stopStrings.end(), piece) != _stopStrings.end()) {
         return _finishCompletion();
     }
 
     // Thinking state tracking & budget enforcement
-    if (piece.find("<think>") != std::string::npos) {
+    if (piece.find(_thinkingStartTag) != std::string::npos || piece.find("<think>") != std::string::npos) {
         _insideThink = true;
     }
 
     if (_insideThink) {
-        if (piece.find("</think>") != std::string::npos) {
+        if (piece.find(_thinkingEndTag) != std::string::npos || piece.find("</think>") != std::string::npos) {
             _insideThink = false;
         } else {
             _thinkingTokens++;
-            if (_maxThinkingTokens <= 0 || _thinkingTokens >= _maxThinkingTokens) {
-                LOGi("Thinking token budget reached (%d / %d). Closing <think> tag.", _thinkingTokens, _maxThinkingTokens);
+            std::string combinedThink = _cacheResponseTokens + piece;
+            bool validThinkUtf8 = _isValidUtf8(combinedThink.c_str());
+            bool reachedSoftBudget = (_maxThinkingTokens <= 0) || (_thinkingTokens >= _maxThinkingTokens);
+            bool hitHardThinkCap = (_maxThinkingTokens <= 0) || (_thinkingTokens >= _maxThinkingTokens + 28);
+            if (reachedSoftBudget && validThinkUtf8 && (endsAtNaturalBoundary(combinedThink) || hitHardThinkCap)) {
+                LOGi("Thinking token budget reached (%d / %d). Closing %s tag.",
+                     _thinkingTokens, _maxThinkingTokens, _thinkingEndTag.c_str());
                 _insideThink = false;
 
-                std::vector<llama_token> closeTokens = common_tokenize(vocab, "\n</think>\n\n", false, false);
+                std::string closeTagSeq = "\n" + _thinkingEndTag + "\n\n";
+                // Must pass parse_special=true so special </think> / <channel|> tokens emit as real control tokens
+                std::vector<llama_token> closeTokens = common_tokenize(vocab, closeTagSeq, false, true);
                 _pendingTokens.clear();
                 _pendingTokens.push_back(_currToken);
                 _pendingTokens.insert(_pendingTokens.end(), closeTokens.begin(), closeTokens.end());
 
-                std::string closeChunk = piece + "\n</think>\n\n";
+                std::string closeChunk = combinedThink + closeTagSeq;
                 _response += closeChunk;
                 _cacheResponseTokens.clear();
                 return closeChunk;
@@ -826,6 +920,24 @@ LLMInference::completionLoop() {
     _pendingTokens = {_currToken};
 
     if (_isValidUtf8(_cacheResponseTokens.c_str())) {
+        std::string candidateTail = _response + _cacheResponseTokens;
+        for (const auto& stopStr : _stopStrings) {
+            if (candidateTail.size() >= stopStr.size() &&
+                candidateTail.compare(candidateTail.size() - stopStr.size(), stopStr.size(), stopStr) == 0) {
+                size_t keepLen = (_cacheResponseTokens.size() > stopStr.size())
+                    ? (_cacheResponseTokens.size() - stopStr.size())
+                    : 0;
+                std::string prefix = _cacheResponseTokens.substr(0, keepLen);
+                _cacheResponseTokens.clear();
+                if (!prefix.empty()) {
+                    _response += prefix;
+                    _stopOnNextLoop = true;
+                    return prefix;
+                }
+                return _finishCompletion();
+            }
+        }
+
         _response += _cacheResponseTokens;
         std::string valid_utf8_piece = _cacheResponseTokens;
         _cacheResponseTokens.clear();

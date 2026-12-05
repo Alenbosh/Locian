@@ -204,20 +204,21 @@ object ContextAnalyzer {
             if (candidates.size >= 2) break
         }
 
-        // Capture a salient topic summary if user described a substantial problem or domain task
-        if (candidates.isEmpty() && message.role == ChatRole.USER && clean.length >= 36) {
+        // Capture a salient topic summary only for declarative multi-term statements (never questions)
+        if (candidates.isEmpty() && message.role == ChatRole.USER && clean.length >= 36 && !clean.endsWith("?")) {
             val firstSentence = sentences.firstOrNull { !it.endsWith("?") && it.length >= 24 }
-                ?: clean.take(160)
-            val tokens = tokenize(firstSentence).distinct()
-            if (tokens.size >= 4) {
-                candidates.add(
-                    ExtractedMemoryCandidate(
-                        memoryType = MemoryType.TOPIC,
-                        content = normalizeMemoryText(firstSentence),
-                        keywords = tokens.take(12),
-                        importance = 0.65f
+            if (firstSentence != null) {
+                val tokens = tokenize(firstSentence).distinct()
+                if (tokens.size >= 4 && tokens.count { it.length >= 4 } >= 3) {
+                    candidates.add(
+                        ExtractedMemoryCandidate(
+                            memoryType = MemoryType.TOPIC,
+                            content = normalizeMemoryText(firstSentence),
+                            keywords = tokens.take(12),
+                            importance = 0.50f
+                        )
                     )
-                )
+                }
             }
         }
 

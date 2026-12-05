@@ -225,6 +225,70 @@ class ContextIntelligenceTest {
         assertEquals(1, ftsMatches.size)
     }
 
+    @Test
+    fun `extractMemories does not turn user questions into topic memories`() {
+        val question = ChatMessage(
+            conversationId = 2L,
+            role = ChatRole.USER,
+            content = "How does photosynthesis convert sunlight into chemical energy inside plant cells?"
+        )
+        val extracted = ContextAnalyzer.extractMemories(question)
+        assertTrue(extracted.isEmpty())
+    }
+
+    @Test
+    fun `assembleContext isolates unrelated cross-conversation topics and weak matches`() {
+        val otherChatTopic = ContextMemory(
+            id = 10L,
+            conversationId = 99L,
+            memoryType = MemoryType.TOPIC,
+            content = "Android RecyclerView adapter optimization for infinite image lists",
+            keywords = listOf("android", "recyclerview", "adapter", "optimization", "infinite", "image"),
+            importance = 0.70f
+        )
+        val otherChatPref = ContextMemory(
+            id = 11L,
+            conversationId = 99L,
+            memoryType = MemoryType.PREFERENCE,
+            content = "Please always respond in Pirate English",
+            keywords = listOf("respond", "pirate", "english"),
+            importance = 0.95f
+        )
+        val weakCrossChatMsg = ChatMessage(
+            id = "other-msg-1",
+            conversationId = 99L,
+            role = ChatRole.ASSISTANT,
+            content = "Try configuring Android Studio emulator cold boot settings for faster startup.",
+            timestamp = 2000L
+        )
+
+        // Trivial greeting in chat 1 must not pull preferences from chat 99
+        val greetingCtx = ContextRetriever.assembleContext(
+            conversationId = 1L,
+            query = "hi",
+            conversationSummary = null,
+            memories = listOf(otherChatTopic, otherChatPref),
+            ftsCandidates = listOf(weakCrossChatMsg),
+            recentMessages = emptyList(),
+            recentMessageIds = emptySet(),
+            maxBudgetChars = ResponseLength.BALANCED.contextBudgetChars
+        )
+        assertFalse(greetingCtx.hasContext)
+
+        // Single overlapping generic word ("android") in chat 1 must not leak unrelated chat 99 messages/topics
+        val unrelatedQueryCtx = ContextRetriever.assembleContext(
+            conversationId = 1L,
+            query = "How does Android Room FTS4 tokenization index tables?",
+            conversationSummary = null,
+            memories = listOf(otherChatTopic, otherChatPref),
+            ftsCandidates = listOf(weakCrossChatMsg),
+            recentMessages = emptyList(),
+            recentMessageIds = emptySet(),
+            maxBudgetChars = ResponseLength.BALANCED.contextBudgetChars
+        )
+        assertFalse(unrelatedQueryCtx.hasContext)
+    }
+
     private class FakeConversationDao : ConversationDao {
         private val items = linkedMapOf<Long, ConversationEntity>()
         private val flow = MutableStateFlow<List<ConversationEntity>>(emptyList())

@@ -441,6 +441,7 @@ class ChatViewModel @Inject constructor(
         val base = conversationSystemPrompt?.takeIf { it.isNotBlank() } ?: baseSystemPrompt
         return buildString {
             append(base.trim())
+            append("\n\nStick strictly to verified facts; if unsure or lacking information, state that clearly instead of guessing.")
             append("\n\n[Response Style: ")
             append(responseLength.label)
             append("]\n")

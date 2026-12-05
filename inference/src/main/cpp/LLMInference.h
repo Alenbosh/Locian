@@ -58,10 +58,14 @@ class LLMInference {
     bool _insideThink = false;
     bool _enableThinking = true;
     bool _stopOnNextLoop = false;
+    bool _supportsThinkingToggle = true;
     int  _thinkingTokens = 0;
     int  _maxThinkingTokens = 256;
     int  _maxResponseTokens = -1;
     int  _generatedOutputTokens = 0;
+    std::string _thinkingStartTag = "<think>";
+    std::string _thinkingEndTag = "</think>";
+    std::vector<std::string> _stopStrings;
     std::atomic<bool> _abortRequested{false};
 
     int64_t _responseGenerationTime = 0;
@@ -73,6 +77,8 @@ class LLMInference {
 
     bool _isValidUtf8(const char* response);
     std::string _stripThinkingBlocks(const std::string& text) const;
+    std::vector<llama_token> _tokenizeChatPrompt(const llama_vocab* vocab, const std::string& prompt) const;
+    void _resetStopStrings(const std::vector<std::string>& templateStops);
     std::string _finishCompletion();
     void _rollbackPartialKvCache();
     void _prewarmSystemPrompt();
